@@ -155,15 +155,16 @@ export async function runRadarScan(overrideQuery?: string): Promise<string> {
     l.index = idx + 1;
   });
 
-  state.leads = scored;
   state.traces = [...traces, ...state.traces].slice(0, 30);
+  // A scan that found nothing (e.g. every source failed) must not wipe the existing pipeline.
+  if (scored.length > 0) state.leads = scored;
   const scanCost = traces.reduce((acc, t) => acc + t.costUsd, 0);
   state.totalSpentUsd = Number(((state.totalSpentUsd ?? 0) + scanCost).toFixed(4));
   state.lastScanAt = new Date().toISOString();
   saveState(state);
 
   if (scored.length === 0) {
-    return `Scanned ${state.config.freeChannels.join(', ')} via Monid FreeAPI (${mode}), but found 0 matches for "${keywords.join(', ')}".`;
+    return `Scanned ${state.config.freeChannels.join(', ')} via Monid FreeAPI (${mode}), but found 0 matches for "${keywords.join(', ')}". Kept your existing ${state.leads.length} lead(s).`;
   }
 
   const bySource = new Map<string, number>();

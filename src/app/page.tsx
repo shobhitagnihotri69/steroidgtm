@@ -10,12 +10,12 @@ interface ChatMsg {
 
 const FLOW: { label: string; cmd: string }[] = [
   { label: '1 · scan', cmd: 'scan' },
-  { label: '2 · signals e2b.dev', cmd: 'signals e2b.dev' },
-  { label: '3 · leads founder at e2b.dev', cmd: 'leads founder at e2b.dev' },
-  { label: '4 · enrich stripe.com', cmd: 'enrich stripe.com' },
-  { label: '5 · email Patrick Collison stripe.com', cmd: 'email Patrick Collison stripe.com' },
-  { label: '6 · research stripe.com', cmd: 'research stripe.com: what did they launch recently' },
-  { label: '7 · approve 1', cmd: 'approve 1' },
+  { label: '2 · approve 1', cmd: 'approve 1' },
+  { label: '3 · signals e2b.dev', cmd: 'signals e2b.dev' },
+  { label: '4 · leads founder at e2b.dev', cmd: 'leads founder at e2b.dev' },
+  { label: '5 · enrich stripe.com', cmd: 'enrich stripe.com' },
+  { label: '6 · email Patrick Collison stripe.com', cmd: 'email Patrick Collison stripe.com' },
+  { label: '7 · research stripe.com', cmd: 'research stripe.com: what did they launch recently' },
   { label: '8 · export', cmd: 'export' },
 ];
 const EXTRA = ['help', 'status', 'enrich 1', 'watch E2B'];

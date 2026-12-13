@@ -104,3 +104,23 @@ test('enrich on an existing lead replies with DEMO and approve/skip update statu
   assert.match(await handleImessageTurn('skip 1'), /Skipped #1/);
   assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).leads[0].status, 'skipped');
 });
+
+test('a scan where every source fails keeps the existing pipeline', async () => {
+  const statePath = path.join(tmp, 'data', 'state.json');
+  const cfg = JSON.parse(fs.readFileSync(path.join(tmp, 'radar.config.json'), 'utf8'));
+  const lead = {
+    id: 'hackernews-1-1', index: 1, source: 'hackernews', author: 'bob', title: 'Ask HN: microvm?',
+    snippet: 's', url: 'https://example.com/2', intentScore: 8, intentReason: 'r',
+    draftReply: 'hi', draftLinkedInDm: 'hey bob', status: 'new', createdAt: new Date().toISOString(),
+  };
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.writeFileSync(statePath, JSON.stringify({ config: cfg, leads: [lead], traces: [] }));
+  process.env.MONID_API_KEY = 'test-key-not-real'; // live mode, but the fetch stub rejects every call
+  try {
+    const out = await handleImessageTurn('scan');
+    assert.match(out, /Kept your existing 1 lead/);
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).leads.length, 1);
+  } finally {
+    delete process.env.MONID_API_KEY;
+  }
+});
