@@ -1,0 +1,26 @@
+{
+  "name": "steroidgtm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SteroidGTM — Open-source iMessage GTM & Intent Radar Agent built with Keiki + Monid. Open-source alternative to the signal-finding and DM-drafting part of tools like PumpGTM.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test": "node --import tsx --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@onkeiki/channels": "0.1.7",
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.0"
+  }
+}

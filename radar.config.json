@@ -1,0 +1,10 @@
+{
+  "productName": "Sandbox Radar (Generic GTM Template)",
+  "icp": "Founders, DevTools teams, and AI engineers evaluating cloud sandboxes, microVMs, or agent infrastructure",
+  "keywords": ["ai sandbox", "microvm", "code execution sandbox", "agent infrastructure"],
+  "competitors": ["E2B", "Modal", "Daytona", "Fly Machines"],
+  "freeChannels": ["reddit", "youtube", "tiktok"],
+  "outboundChannel": "linkedin",
+  "maxLeadsPerScan": 5,
+  "autoEnrichMinScore": 8
+}
