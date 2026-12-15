@@ -322,6 +322,29 @@ export default function SecretBoxLitePage() {
               </button>
             </form>
 
+            <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 14 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuth({ authenticated: true, email: email.trim() || 'open-access@steroidgtm.local' });
+                  setFeedback(null);
+                }}
+                style={{
+                  width: '100%',
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  border: `1px solid ${C.teal}55`,
+                  background: `${C.teal}14`,
+                  color: C.teal,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Enter Workspace (Open Access — Skip Login)
+              </button>
+            </div>
+
             {feedback && (
               <div
                 style={{
