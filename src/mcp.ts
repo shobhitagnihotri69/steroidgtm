@@ -28,7 +28,26 @@ import {
   sequenceStats,
   tick,
 } from './lib/sequences';
+import { applyContact, enrichTopLeads, formatContact } from './lib/enrich';
+import { listInbox, recordSweep, sweep } from './lib/inbox';
 import { loadState, saveState } from './lib/store';
+import {
+  ALL_SOURCES,
+  DEFAULT_BUYER_PHRASES,
+  LINKEDIN_POSTS_USD,
+  RUBRIC_MD,
+  VERDICTS,
+  findPeople,
+  findSignals,
+  formatCandidates,
+  formatLeads,
+  getWorkEmail,
+  listJudgedLeads,
+  saveVerdicts,
+  type SignalSource,
+  type Verdict,
+  type VerdictInput,
+} from './lib/tools';
 import type { SequenceStep } from './lib/types';
 
 const SERVER_INFO = { name: 'steroidgtm', version: '0.1.0' };
@@ -75,7 +94,270 @@ const stepSchema = {
   required: ['channel', 'delayDays', 'variants'],
 };
 
+
+const strList = (v: unknown): string[] | undefined =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : typeof v === 'string' && v.trim() ? v.split(',').map((x) => x.trim()) : undefined;
+const optStr = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+const optNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+/** Lead tools for any AI: the AI is the judge, these fetch evidence and store verdicts (src/lib/tools.ts). */
+const LEAD_TOOLS: ToolDef[] = [
+  {
+    name: 'buyer_rubric',
+    description: 'Read this first. The BoxLite buyer rubric: verdicts (buyer / evaluator / creator / noise), tiers 1-5, the 0-10 score and the rules for judging candidates from find_signals.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async () => ({ text: `${RUBRIC_MD}\nDefault search phrases: ${DEFAULT_BUYER_PHRASES.join(' | ')}` }),
+  },
+  {
+    name: 'find_signals',
+    description:
+      `Search for recent posts where people describe a sandbox need. Sources: ${ALL_SOURCES.join(', ')}. hackernews, github, reddit and x are free; ` +
+      `linkedin costs $${LINKEDIN_POSTS_USD} per phrase and runs only when max_usd covers it. Returns unjudged candidates (already-saved URLs and negative authors are skipped). ` +
+      'Judge every candidate with buyer_rubric, then call save_leads with all verdicts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        phrases: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Problem phrases in buyer words, e.g. "e2b alternative", "run untrusted code". Defaults to the rubric list.' },
+        sources: { type: 'array', items: { type: 'string', enum: ALL_SOURCES }, description: 'Defaults to the free ones: hackernews, github, reddit, x.' },
+        days: { type: 'integer', minimum: 1, maximum: 365, default: 30, description: 'Only posts from the last N days.' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, default: 5, description: 'Results per phrase per source.' },
+        max_usd: { type: 'number', minimum: 0, default: 0, description: 'Spending cap for paid sources in this call. 0 = free only.' },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: async (a) => {
+      const r = await findSignals(loadState(), {
+        phrases: strList(a.phrases),
+        sources: strList(a.sources) as SignalSource[] | undefined,
+        days: optNum(a.days),
+        limit: optNum(a.limit),
+        maxUsd: optNum(a.max_usd),
+      });
+      return { text: formatCandidates(r), data: r };
+    },
+  },
+  {
+    name: 'sweep',
+    description:
+      'Run the full daily sweep (free sources only, $0): the wide phrase bank on hackernews, github, reddit and x, plus issues on competitor repos (low priority). ' +
+      'New posts go to the inbox, ranked so likely buyers come first. Takes up to a minute; re-running within 3 h hits the cache. Then call get_inbox.',
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 90, default: 30 } } },
+    annotations: { openWorldHint: true },
+    run: async (a) => {
+      const sw = await sweep(() => loadState(), { days: optNum(a.days) });
+      const st = loadState();
+      const log = recordSweep(st, sw.log, sw.candidates);
+      saveState(st);
+      return {
+        text: `Sweep: ${log.found} new posts found, ${log.added} added to the inbox (${log.calls} API calls, ${log.cached} from cache, $${log.spentUsd}). ${sw.problems.length ? `Problems: ${sw.problems.join('; ')}. ` : ''}Call get_inbox to judge them.`,
+        data: log,
+      };
+    },
+  },
+  {
+    name: 'get_inbox',
+    description:
+      'Unjudged posts waiting in the inbox, highest priority first (priority is triage only; you judge with buyer_rubric). ' +
+      'Judge them and call save_leads with every verdict: judged posts leave the inbox. Repeat until it is empty or the user stops you.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'integer', minimum: 1, maximum: 50, default: 25 },
+        source: { type: 'string', enum: ALL_SOURCES, description: 'Only this source. "competitors" = issues on competitor repos.' },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: async (a) => {
+      const st = loadState();
+      const items = listInbox(st, { limit: Math.min(50, optNum(a.limit) ?? 25), source: optStr(a.source) });
+      const total = ((st as { inbox?: unknown[] }).inbox ?? []).length;
+      if (!items.length) return { text: 'The inbox is empty. Run sweep to fill it.' };
+      const lines = [`Inbox: showing ${items.length} of ${total}, highest priority first.`, ''];
+      for (const [i, c] of items.entries()) {
+        lines.push(`${i + 1}. [p${c.priority}] ${c.source} | ${c.author || 'unknown'} | ${c.postedAt?.slice(0, 10) ?? '?'} | ${c.title}`);
+        lines.push(`   url: ${c.url}`);
+        if (c.context) lines.push(`   context: ${c.context}`);
+        if (c.text && c.text !== c.title) lines.push(`   text: ${c.text.replace(/\s+/g, ' ').slice(0, 500)}`);
+        if (c.why.length) lines.push(`   triage: ${c.why.join(', ')}`);
+      }
+      lines.push('', 'Judge each with buyer_rubric, then save_leads with all verdicts (include source, author, title, snippet, posted_at for buyers/evaluators).');
+      return { text: lines.join('\n'), data: items };
+    },
+  },
+  {
+    name: 'enrich_leads',
+    description:
+      'Find how to reach judged leads: real name, company, X profile, LinkedIn, work email, website, plus the post to reply on. ' +
+      'Free first (the person\'s own public profiles and published links, Monid free X/LinkedIn/email). Paid steps run only inside max_usd: ' +
+      'LinkedIn profile search ~$0.005 (accepted only on a name match), outbound.dev work email $0.02 billed only when found. ' +
+      'Never uses emails from GitHub. Give lead_indexes, or omit them to enrich the top judged leads without contacts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        lead_indexes: { type: 'array', items: { type: 'integer' }, description: 'Lead numbers from list_leads.' },
+        limit: { type: 'integer', minimum: 1, maximum: 25, default: 10 },
+        min_score: { type: 'integer', minimum: 0, maximum: 10, default: 6 },
+        max_usd: { type: 'number', minimum: 0, maximum: 1, default: 0, description: 'Total spend cap for this call. 0 = free only. Ask the user before raising it.' },
+      },
+    },
+    annotations: { openWorldHint: true },
+    run: async (a) => {
+      const idx = Array.isArray(a.lead_indexes) ? (a.lead_indexes as unknown[]).map(Number).filter((x) => Number.isInteger(x) && x > 0) : undefined;
+      const results = await enrichTopLeads(loadState(), { indexes: idx, limit: optNum(a.limit), minScore: optNum(a.min_score), maxUsd: Math.min(1, Math.max(0, optNum(a.max_usd) ?? 0)) });
+      const st = loadState();
+      const spent = results.reduce((x, r) => x + r.card.costUsd, 0);
+      for (const r of results) {
+        const lead = st.leads.find((l) => l.index === r.index);
+        if (lead) applyContact(lead, r.card);
+      }
+      if (spent > 0) st.totalSpentUsd = Number(((st.totalSpentUsd ?? 0) + spent).toFixed(5));
+      saveState(st);
+      if (!results.length) return { text: 'No judged leads need contacts (all have a recent contact card, or none score high enough).' };
+      const text = results.map((r) => formatContact(st.leads.find((l) => l.index === r.index)!, r.card)).join('\n\n');
+      return { text: `${text}\n\nTotal spent: $${spent.toFixed(4)}. Outreach is written and sent by the user.`, data: results };
+    },
+  },
+  {
+    name: 'save_leads',
+    description:
+      'Store your verdicts on find_signals candidates (up to 50 per call). buyer/evaluator are saved as leads (or update the lead with that url); ' +
+      'creator/noise are not saved but remembered, so future searches skip those posts; creator authors are skipped for good. Include every candidate you judged.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        verdicts: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 50,
+          items: {
+            type: 'object',
+            properties: {
+              url: { type: 'string' },
+              verdict: { type: 'string', enum: VERDICTS },
+              score: { type: 'integer', minimum: 0, maximum: 10 },
+              tier: { type: 'integer', minimum: 1, maximum: 5 },
+              reason: { type: 'string', description: 'One sentence quoting or paraphrasing the words that decided it.' },
+              source: { type: 'string', enum: ALL_SOURCES },
+              author: { type: 'string' },
+              title: { type: 'string' },
+              snippet: { type: 'string' },
+              posted_at: { type: 'string' },
+              judged_by: { type: 'string', description: 'Your model name, e.g. "claude", "gemini", "chatgpt".' },
+            },
+            required: ['url', 'verdict', 'reason'],
+          },
+        },
+      },
+      required: ['verdicts'],
+    },
+    annotations: { idempotentHint: true },
+    run: async (a) => {
+      if (!Array.isArray(a.verdicts) || !a.verdicts.length) throw new Error('"verdicts" must be a non-empty array');
+      const state = loadState();
+      const res = saveVerdicts(state, a.verdicts as VerdictInput[]);
+      saveState(state);
+      const text = [
+        `Saved ${res.saved} new leads, updated ${res.updated}.`,
+        res.negativeAuthorsAdded.length ? `Negative authors added: ${res.negativeAuthorsAdded.join(', ')}` : '',
+        ...res.errors.map((e) => `Not saved: ${e}`),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      return { text, data: res, isError: res.saved + res.updated === 0 && res.errors.length > 0 };
+    },
+  },
+  {
+    name: 'list_leads',
+    description: 'Saved leads, best first (score, then recency), with verdict, tier, reason, contact and link.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        verdict: { type: 'string', enum: ['buyer', 'evaluator'] },
+        min_score: { type: 'integer', minimum: 0, maximum: 10 },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 25 },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: async (a) => {
+      const leads = listJudgedLeads(loadState(), { verdict: optStr(a.verdict) as Verdict | undefined, minScore: optNum(a.min_score), limit: optNum(a.limit) });
+      return { text: formatLeads(leads), data: { leads } };
+    },
+  },
+  {
+    name: 'find_people',
+    description:
+      'Find people at a company or by role, free (Monid Free People API, the one behind findpeople.so; 30 calls/day per endpoint). ' +
+      'Give a plain-words description ("founding engineer at an AI coding agent startup in SF") or title/company/location/keywords. Returns name, title, company, linkedinUrl. No emails.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        description: { type: 'string' },
+        title: { type: 'string' },
+        company: { type: 'string' },
+        location: { type: 'string' },
+        keywords: { type: 'string', description: 'Every word must appear in the profile.' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, default: 5 },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: async (a) => {
+      const people = await findPeople({
+        description: optStr(a.description),
+        title: optStr(a.title),
+        company: optStr(a.company),
+        location: optStr(a.location),
+        keywords: optStr(a.keywords),
+        limit: optNum(a.limit),
+      });
+      const text = people.length
+        ? people.map((p, i) => `${i + 1}. ${p.name} | ${p.title ?? p.headline ?? ''} | ${p.company ?? ''} | ${p.location ?? ''}\n   ${p.linkedinUrl ?? 'no LinkedIn URL'}`).join('\n')
+        : 'No people matched. Widen the search (drop keywords first).';
+      return { text, data: { people } };
+    },
+  },
+  {
+    name: 'get_email',
+    description:
+      'Work email for one person, free (Monid Free People API; 30/day, a miss still counts). Prefer linkedin_url. ' +
+      'Use only for a buyer the user wants to contact; optionally pass lead_index to store it on that lead.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        linkedin_url: { type: 'string' },
+        first_name: { type: 'string' },
+        last_name: { type: 'string' },
+        company_domain: { type: 'string' },
+        lead_index: { type: 'integer', minimum: 1 },
+      },
+    },
+    annotations: { openWorldHint: true },
+    run: async (a) => {
+      const r = await getWorkEmail({
+        linkedin_url: optStr(a.linkedin_url),
+        first_name: optStr(a.first_name),
+        last_name: optStr(a.last_name),
+        company_domain: optStr(a.company_domain),
+      });
+      const idx = optNum(a.lead_index);
+      let stored = '';
+      if (r.email && idx) {
+        const state = loadState();
+        const lead = state.leads.find((l) => l.index === idx);
+        if (lead) {
+          lead.contact = { ...lead.contact, email: r.email, ...(optStr(a.linkedin_url) ? { linkedin: optStr(a.linkedin_url) } : {}) };
+          saveState(state);
+          stored = ` Stored on lead #${idx}.`;
+        } else stored = ` Lead #${idx} not found, not stored.`;
+      }
+      const text = r.email ? `${r.email} (${r.verified ? 'verified' : 'not verified'})${r.employer?.name ? `, ${r.employer.name}` : ''}.${stored}` : 'No work email found.';
+      return { text, data: r };
+    },
+  },
+];
+
 export const TOOLS: ToolDef[] = [
+  ...LEAD_TOOLS,
   {
     name: 'scan',
     description: 'Scan HN, GitHub, Reddit, YouTube and TikTok for buyer signals matching the ICP keywords; scores and stores leads.',
@@ -201,6 +483,25 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+
+export const PEAK_LEADS_PROMPT = [
+  'Find peak BoxLite leads with the steroidgtm tools:',
+  '1. Call buyer_rubric and follow it exactly.',
+  '2. Call get_inbox. If it is empty, call sweep first (free), then get_inbox. For a targeted search use find_signals instead (add sources ["linkedin"] with max_usd only if the user agreed to spend).',
+  '3. Judge every candidate: verdict, tier, score, one-sentence reason from their own words. Never invent facts.',
+  '4. Call save_leads with ALL verdicts, creators and noise included, judged_by set to your model name. Repeat get_inbox -> judge -> save_leads until the inbox is empty or you have judged 100.',
+  '5. Call list_leads and show the user a table: score, verdict/tier, who, date, why, link.',
+  '6. Only if the user asks: enrich_leads to get name, X, LinkedIn and work email (free unless the user sets max_usd); find_people at a buyer company for other people. Do not draft or send outreach unless asked; every message needs sequence_approve by the user.',
+].join('\n');
+
+const PROMPTS = [
+  {
+    name: 'peak_leads',
+    description: 'Find, judge and save the best current BoxLite leads (free sources first).',
+    arguments: [{ name: 'focus', description: 'Optional focus, e.g. "self-host", "e2b pricing", "RL environments".', required: false }],
+  },
+];
+
 type RpcId = string | number | null;
 interface RpcRequest {
   jsonrpc?: string;
@@ -240,9 +541,11 @@ export async function handleRpc(msg: RpcRequest): Promise<object | null> {
       const asked = typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '';
       return ok(id, {
         protocolVersion: SUPPORTED_PROTOCOLS.includes(asked) ? asked : SUPPORTED_PROTOCOLS[0],
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: 'SteroidGTM: find buyer signals, resolve identities, run A/B cadences. Nothing is sent automatically; every message needs human approval.',
+        instructions:
+          'SteroidGTM finds BoxLite buyers. You are the judge: call buyer_rubric, then find_signals, judge each candidate, save_leads with every verdict, then list_leads. ' +
+          'Free sources by default; paid sources only within max_usd the user agreed to. Nothing is sent automatically; every message needs human approval (sequence_approve).',
       });
     }
     case 'notifications/initialized':
@@ -250,6 +553,14 @@ export async function handleRpc(msg: RpcRequest): Promise<object | null> {
       return null;
     case 'ping':
       return isNotification ? null : ok(id, {});
+    case 'prompts/list':
+      return ok(id, { prompts: PROMPTS });
+    case 'prompts/get': {
+      if (msg.params?.name !== 'peak_leads') return fail(id, -32602, `Unknown prompt: ${String(msg.params?.name)}`);
+      const focus = (msg.params?.arguments as Record<string, unknown> | undefined)?.focus;
+      const text = PEAK_LEADS_PROMPT + (typeof focus === 'string' && focus.trim() ? `\nFocus this run on: ${focus.trim()}` : '');
+      return ok(id, { description: PROMPTS[0].description, messages: [{ role: 'user', content: { type: 'text', text } }] });
+    }
     case 'tools/list':
       return ok(id, { tools: TOOLS.map(({ run: _r, ...t }) => t) });
     case 'tools/call': {

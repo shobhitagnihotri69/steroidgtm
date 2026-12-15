@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import { githubImports, jobBoards } from './buyerSources';
 import { cleanHandle, linksFromText, monidFreeProfileLookup, type IdentitySource } from './identity';
-import { pickText, scanFreeSignals } from './monid';
+import { monidPost, pickText, scanFreeSignals } from './monid';
 import { lookupGitHubUser, scanGitHubRepos, scanHackerNews } from './public_signals';
 import type { MonidTraceStep, RadarConfig } from './types';
 
@@ -322,21 +322,28 @@ export const monidFree = (): GtmProvider => ({
 });
 
 /**
- * findpeople.so adapter. Its API is NOT verified here, so nothing is guessed:
- * - Live: only when FINDPEOPLE_API_URL is set. POSTs { handle, source } with an optional
- *   `Authorization: Bearer $FINDPEOPLE_API_KEY` and reads { name, company, links } (or { person: {...} }).
+ * findpeople.so = Monid's Free People API (findpeople.so redirects to monid.ai/lp/free-people-api; verified
+ * 2026-12-15). Endpoints are Monid provider "sft", $0 within the free tier, called with MONID_API_KEY.
+ * For an identity lookup by handle only one of them fits: X handles go to sft /free/x/profile (name, bio,
+ * website). People search and work email live in src/lib/tools.ts (find_people / get_email MCP tools).
  * - Offline: FINDPEOPLE_MOCK_FILE points to a JSON file { "<source>:<handle>": { name, company, links } }
  *   that you supply. No data is ever invented.
- * Listed at $0 on the assumption it is used within a free tier; change costUsd if you are billed.
  */
+const FINDPEOPLE_SOURCES = new Set<IdentitySource>(['x']);
+
+function monidKeyForPeople(): string | null {
+  const k = process.env.MONID_API_KEY?.trim();
+  return k && k !== 'monid_live_...' ? k : null;
+}
+
 export const findpeopleFree = (): GtmProvider => ({
   id: 'findpeople-free',
-  name: 'findpeople.so (free tier, configurable endpoint)',
+  name: 'findpeople.so / Monid Free People API (sft, free tier)',
   costUsd: 0,
   capabilities: ['identity'],
   enabled: true,
-  available: () => Boolean(process.env.FINDPEOPLE_API_URL?.trim() || process.env.FINDPEOPLE_MOCK_FILE?.trim()),
-  requires: 'set FINDPEOPLE_API_URL (or FINDPEOPLE_MOCK_FILE for offline tests)',
+  available: () => Boolean(process.env.FINDPEOPLE_MOCK_FILE?.trim() || monidKeyForPeople()),
+  requires: 'set MONID_API_KEY (or FINDPEOPLE_MOCK_FILE for offline tests)',
   lookupIdentity: async ({ handle, source }) => {
     const mockFile = process.env.FINDPEOPLE_MOCK_FILE?.trim();
     let raw: Record<string, unknown> | null = null;
@@ -344,18 +351,24 @@ export const findpeopleFree = (): GtmProvider => ({
       const all = JSON.parse(fs.readFileSync(mockFile, 'utf8')) as Record<string, Record<string, unknown>>;
       raw = all[`${source}:${cleanHandle(handle).toLowerCase()}`] ?? null;
     } else {
-      const url = process.env.FINDPEOPLE_API_URL!.trim();
-      const key = process.env.FINDPEOPLE_API_KEY?.trim();
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-        body: JSON.stringify({ handle: cleanHandle(handle), source }),
-        signal: AbortSignal.timeout(8000),
-      });
-      if (res.status === 404) return null;
-      if (!res.ok) throw new Error(`findpeople HTTP ${res.status}`);
-      const body = (await res.json()) as Record<string, unknown>;
-      raw = (body.person as Record<string, unknown> | undefined) ?? body;
+      if (!FINDPEOPLE_SOURCES.has(source)) return null;
+      const key = monidKeyForPeople()!;
+      try {
+        const run = await monidPost<{ output?: Record<string, unknown> }>(
+          '/run',
+          { provider: 'sft', endpoint: '/free/x/profile', input: { body: { handle: cleanHandle(handle) } } },
+          key
+        );
+        const p = run.output ?? {};
+        const links: Record<string, string> = {};
+        if (typeof p.url === 'string') links.x = p.url;
+        if (typeof p.website === 'string' && p.website) links.website = p.website;
+        Object.assign(links, linksOf(typeof p.bio === 'string' ? p.bio : ''));
+        raw = { name: p.displayName ?? p.name, links };
+      } catch (err) {
+        if (/\b404\b/.test(String(err))) return null;
+        throw err;
+      }
     }
     if (!raw) return null;
     const links: Record<string, string> = {};

@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { bearerMatches } from '@/lib/accessGate';
+import { mcpAuthorized } from '@/lib/mcpAuth';
 import { withPersistentState } from '@/lib/store';
 import { handleRpc } from '@/mcp';
 
 export const runtime = 'nodejs';
 
 /**
- * Remote HTTP JSON-RPC 2.0 MCP endpoint for ChatGPT, Claude Web, and remote agents.
- * If MCP_SECRET is set, requires Authorization: Bearer <MCP_SECRET>.
+ * Remote HTTP JSON-RPC 2.0 MCP endpoint for ChatGPT, claude.ai, Gemini, Codex and other remote agents.
+ *
+ * Auth: MCP_SECRET, sent as `Authorization: Bearer <MCP_SECRET>` (CLI clients) or as `?key=<MCP_SECRET>` in the
+ * URL (connectors that cannot set headers, e.g. ChatGPT and claude.ai custom connectors).
+ * Fails closed on a public deploy: on Vercel with no MCP_SECRET every call is refused, because the tools can
+ * spend the Monid wallet and the free daily quotas. Locally (not on Vercel) no secret means open, for dev.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const secret = process.env.MCP_SECRET?.trim();
-  if (secret && !bearerMatches(req, secret)) {
-    return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized' } }, { status: 401 });
+  if (!mcpAuthorized(req)) {
+    const why = process.env.MCP_SECRET?.trim() ? 'Unauthorized' : 'MCP is disabled on this deploy until MCP_SECRET is set';
+    return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: why } }, { status: 401 });
   }
 
   let body: unknown;
@@ -46,6 +50,7 @@ export async function GET(): Promise<NextResponse> {
   return NextResponse.json({
     name: 'steroidgtm',
     protocol: 'mcp-jsonrpc-http',
+    auth: 'Authorization: Bearer <MCP_SECRET> or ?key=<MCP_SECRET>',
     skill: '/SKILL.md',
     openapi: '/openapi.json',
   });
