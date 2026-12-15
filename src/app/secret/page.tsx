@@ -3,6 +3,21 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
+const C = {
+  bg: '#0a0d13',
+  panel: '#10141c',
+  raised: '#161b25',
+  border: '#232a36',
+  text: '#e6e9ef',
+  muted: '#8b93a3',
+  accent: '#fbbf24',
+  teal: '#5eead4',
+  green: '#34d399',
+  red: '#f87171',
+};
+
+const mono = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+
 interface AccessReq {
   email: string;
   status: 'pending' | 'approved' | 'revoked';
@@ -145,74 +160,163 @@ export default function SecretBoxLitePage() {
     }
   }
 
+  const navBtnStyle: React.CSSProperties = {
+    padding: '7px 13px',
+    borderRadius: 8,
+    background: C.panel,
+    border: `1px solid ${C.border}`,
+    color: C.text,
+    textDecoration: 'none',
+    fontSize: 13,
+    fontWeight: 500,
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '10px 13px',
+    borderRadius: 9,
+    background: C.bg,
+    border: `1px solid ${C.border}`,
+    color: C.text,
+    fontSize: 14,
+    outline: 'none',
+  };
+
   return (
-    <main className="min-h-screen bg-[#07090d] text-neutral-100 px-6 py-10">
-      <div className="max-w-5xl mx-auto space-y-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800/80 pb-5">
+    <main style={{ minHeight: '100vh', background: C.bg, color: C.text, padding: '36px 20px' }}>
+      <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 28 }}>
+        <header
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            paddingBottom: 20,
+            borderBottom: `1px solid ${C.border}`,
+          }}
+        >
           <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium">
-              Private Client #1 · BoxLite × Sandbox Radar
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight mt-2">
-              SteroidGTM <span className="text-amber-400">Secret</span> Console
+            <span
+              style={{
+                display: 'inline-block',
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: `${C.accent}18`,
+                border: `1px solid ${C.accent}44`,
+                color: C.accent,
+                fontSize: 11,
+                fontWeight: 600,
+                letterSpacing: 0.4,
+              }}
+            >
+              PRIVATE CLIENT #1 · BOXLITE × SANDBOX RADAR
+            </span>
+            <h1 style={{ margin: '10px 0 0', fontSize: 26, fontWeight: 700, letterSpacing: -0.4 }}>
+              SteroidGTM <span style={{ color: C.accent }}>Secret</span> Console
             </h1>
           </div>
-          <nav className="flex items-center gap-2.5 text-sm">
-            <Link href="/" className="px-3.5 py-2 rounded-lg bg-neutral-900 border border-neutral-800 hover:border-neutral-600 transition">
+          <nav style={{ display: 'flex', gap: 10 }}>
+            <Link href="/" style={navBtnStyle}>
               Public Dashboard
             </Link>
-            <a href="/SKILL.md" className="px-3.5 py-2 rounded-lg bg-neutral-900 border border-neutral-800 hover:border-neutral-600 transition">
+            <a href="/SKILL.md" style={navBtnStyle}>
               SKILL.md
             </a>
           </nav>
         </header>
 
         {!auth.authenticated ? (
-          <section className="max-w-lg mx-auto rounded-2xl border border-neutral-800 bg-neutral-900/70 backdrop-blur p-7 shadow-2xl space-y-6">
-            <div className="space-y-1.5">
-              <h2 className="text-xl font-semibold">Sign in to BoxLite × Sandbox Radar</h2>
-              <p className="text-sm text-neutral-400">
-                Protected workspace for paid Monid enrichment, 80% ICP qualification, and live BoxLite outbound.
+          <section
+            style={{
+              width: '100%',
+              maxWidth: 460,
+              margin: '12px auto',
+              background: C.panel,
+              border: `1px solid ${C.border}`,
+              borderRadius: 16,
+              padding: 28,
+              boxShadow: '0 20px 50px rgba(0,0,0,0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 20,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 19, fontWeight: 600 }}>Sign in to BoxLite × Sandbox Radar</h2>
+              <p style={{ margin: '6px 0 0', fontSize: 13, color: C.muted, lineHeight: 1.5 }}>
+                Approval-gated workspace for paid Monid enrichment, 80% ICP qualification, and live BoxLite outbound.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 rounded-xl bg-neutral-950 p-1 border border-neutral-800 text-sm">
-              <button
-                type="button"
-                onClick={() => { setMode('login'); setFeedback(null); }}
-                className={`py-2 rounded-lg font-medium transition ${
-                  mode === 'login' ? 'bg-amber-500 text-neutral-950' : 'text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                Approved Login
-              </button>
-              <button
-                type="button"
-                onClick={() => { setMode('request'); setFeedback(null); }}
-                className={`py-2 rounded-lg font-medium transition ${
-                  mode === 'request' ? 'bg-amber-500 text-neutral-950' : 'text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                Request Access
-              </button>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 6,
+                background: C.bg,
+                padding: 4,
+                borderRadius: 10,
+                border: `1px solid ${C.border}`,
+              }}
+            >
+              {(['login', 'request'] as const).map((tab) => {
+                const active = mode === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => {
+                      setMode(tab);
+                      setFeedback(null);
+                    }}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 7,
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      background: active ? C.accent : 'transparent',
+                      color: active ? '#0a0d13' : C.muted,
+                    }}
+                  >
+                    {tab === 'login' ? 'Approved Login' : 'Request Access'}
+                  </button>
+                );
+              })}
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <label className="block text-xs font-medium text-neutral-400 mb-1.5">Work Email</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 500, color: C.muted, marginBottom: 6 }}>
+                  Work Email
+                </label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
-                  className="w-full rounded-xl bg-neutral-950 border border-neutral-700 px-4 py-2.5 text-sm focus:outline-none focus:border-amber-400"
+                  style={inputStyle}
                 />
               </div>
               <button
                 type="submit"
                 disabled={busy || !email.trim()}
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold text-sm transition disabled:opacity-50"
+                style={{
+                  width: '100%',
+                  padding: '11px 16px',
+                  borderRadius: 10,
+                  border: 'none',
+                  background: C.accent,
+                  color: '#0a0d13',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  cursor: busy ? 'wait' : 'pointer',
+                  opacity: busy || !email.trim() ? 0.6 : 1,
+                }}
               >
                 {busy ? 'Checking...' : mode === 'login' ? 'Unlock Workspace' : 'Submit Access Request'}
               </button>
@@ -220,31 +324,53 @@ export default function SecretBoxLitePage() {
 
             {feedback && (
               <div
-                className={`rounded-xl px-4 py-3 text-sm border ${
-                  feedback.type === 'ok'
-                    ? 'bg-emerald-950/40 border-emerald-700/50 text-emerald-300'
-                    : 'bg-rose-950/40 border-rose-700/50 text-rose-300'
-                }`}
+                style={{
+                  padding: '10px 13px',
+                  borderRadius: 10,
+                  fontSize: 13,
+                  background: feedback.type === 'ok' ? `${C.green}18` : `${C.red}18`,
+                  border: `1px solid ${feedback.type === 'ok' ? `${C.green}55` : `${C.red}55`}`,
+                  color: feedback.type === 'ok' ? C.green : C.red,
+                }}
               >
                 {feedback.text}
               </div>
             )}
           </section>
         ) : (
-          <section className="space-y-6">
-            <div className="rounded-2xl border border-emerald-800/50 bg-emerald-950/20 p-5 flex flex-wrap items-center justify-between gap-4">
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div
+              style={{
+                background: `${C.green}12`,
+                border: `1px solid ${C.green}44`,
+                borderRadius: 14,
+                padding: '16px 20px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
               <div>
-                <p className="text-xs text-emerald-400 uppercase tracking-wider font-semibold">Active Session</p>
-                <p className="text-sm text-neutral-200 mt-0.5">
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.green, letterSpacing: 0.8 }}>ACTIVE SESSION</div>
+                <div style={{ fontSize: 14, marginTop: 3 }}>
                   Unlocked for <strong>{auth.email}</strong> · BoxLite Client #1
-                </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2.5 text-sm">
-                <label className="text-neutral-400">Paid Monid Cap:</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <span style={{ color: C.muted }}>Paid Monid Cap:</span>
                 <select
                   value={budgetUsd}
                   onChange={(e) => setBudgetUsd(Number(e.target.value))}
-                  className="rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-1.5 text-sm"
+                  style={{
+                    background: C.bg,
+                    border: `1px solid ${C.border}`,
+                    color: C.text,
+                    borderRadius: 8,
+                    padding: '6px 10px',
+                    fontSize: 13,
+                  }}
                 >
                   <option value={0}>$0 (Free-first only)</option>
                   <option value={0.5}>$0.50 / run</option>
@@ -254,72 +380,157 @@ export default function SecretBoxLitePage() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-semibold">4-Tier BoxLite × Sandbox Radar Pipeline</h2>
-                  <p className="text-xs text-neutral-400 mt-0.5">
-                    Tier 0 Static/GitHub/HN → Tier 1 Monid Free Social → Tier 2 Free People → Tier 3 Monid Paid (${budgetUsd.toFixed(2)} cap)
-                  </p>
-                </div>
+            <div
+              style={{
+                background: C.panel,
+                border: `1px solid ${C.border}`,
+                borderRadius: 16,
+                padding: 24,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>4-Tier BoxLite × Sandbox Radar Pipeline</h2>
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: C.muted }}>
+                  Tier 0 Static/GitHub/HN → Tier 1 Monid Free Social → Tier 2 Free People → Tier 3 Monid Paid (${budgetUsd.toFixed(2)} cap)
+                </p>
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {['scan', 'providers', 'icp', 'status', 'enrich 1', 'who gh:octocat'].map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => { setCmd(preset); runCommand(preset); }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-neutral-800 hover:bg-neutral-700 text-neutral-200 transition"
+                    onClick={() => {
+                      setCmd(preset);
+                      runCommand(preset);
+                    }}
+                    style={{
+                      padding: '6px 11px',
+                      borderRadius: 7,
+                      background: C.raised,
+                      border: `1px solid ${C.border}`,
+                      color: C.text,
+                      fontSize: 12,
+                      fontFamily: mono,
+                      cursor: 'pointer',
+                    }}
                   >
                     {preset}
                   </button>
                 ))}
               </div>
 
-              <div className="flex gap-2">
+              <div style={{ display: 'flex', gap: 10 }}>
                 <input
                   type="text"
                   value={cmd}
                   onChange={(e) => setCmd(e.target.value)}
-                  className="flex-1 rounded-xl bg-neutral-950 border border-neutral-700 px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-amber-400"
+                  style={{ ...inputStyle, fontFamily: mono }}
                 />
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => runCommand()}
-                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-sm font-semibold transition disabled:opacity-50"
+                  style={{
+                    padding: '10px 20px',
+                    borderRadius: 9,
+                    border: 'none',
+                    background: C.accent,
+                    color: '#0a0d13',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: busy ? 'wait' : 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
                 >
                   {busy ? 'Running...' : 'Run'}
                 </button>
               </div>
 
               {cmdOut && (
-                <pre className="rounded-xl bg-neutral-950 border border-neutral-800 p-4 text-xs text-neutral-200 whitespace-pre-wrap overflow-x-auto">
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: 16,
+                    borderRadius: 10,
+                    background: C.bg,
+                    border: `1px solid ${C.border}`,
+                    fontSize: 12,
+                    fontFamily: mono,
+                    color: C.text,
+                    whiteSpace: 'pre-wrap',
+                    overflowX: 'auto',
+                  }}
+                >
                   {cmdOut}
                 </pre>
               )}
             </div>
 
             {leads.length > 0 && (
-              <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6 space-y-3">
-                <h3 className="text-base font-semibold">Pipeline Leads ({leads.length})</h3>
-                <div className="divide-y divide-neutral-800 text-sm">
+              <div
+                style={{
+                  background: C.panel,
+                  border: `1px solid ${C.border}`,
+                  borderRadius: 16,
+                  padding: 24,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Pipeline Leads ({leads.length})</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {leads.slice(0, 15).map((l) => (
-                    <div key={`${l.index}-${l.author}`} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      key={`${l.index}-${l.author}`}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        background: C.raised,
+                        border: `1px solid ${C.border}`,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
                       <div>
-                        <span className="text-xs font-mono px-2 py-0.5 rounded bg-neutral-800 text-amber-300 mr-2">
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontFamily: mono,
+                            padding: '2px 7px',
+                            borderRadius: 4,
+                            background: `${C.accent}18`,
+                            color: C.accent,
+                            marginRight: 8,
+                          }}
+                        >
                           #{l.index} · {l.source}
                         </span>
-                        <span className="font-medium">{l.author}</span>
-                        <p className="text-xs text-neutral-400 mt-1">{l.title}</p>
+                        <strong style={{ fontSize: 14 }}>{l.author}</strong>
+                        <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>{l.title}</div>
                         {l.linkedinProfile && (
-                          <p className="text-xs text-emerald-400 mt-0.5">
+                          <div style={{ fontSize: 12, color: C.green, marginTop: 4 }}>
                             {l.linkedinProfile.name} — {l.linkedinProfile.headline} @ {l.linkedinProfile.company}
-                          </p>
+                          </div>
                         )}
                       </div>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-800 text-neutral-300">
+                      <span
+                        style={{
+                          alignSelf: 'center',
+                          fontSize: 12,
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          background: C.bg,
+                          border: `1px solid ${C.border}`,
+                          color: C.teal,
+                        }}
+                      >
                         {l.intentScore}/10 · {l.status}
                       </span>
                     </div>
@@ -330,57 +541,114 @@ export default function SecretBoxLitePage() {
           </section>
         )}
 
-        <details className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-5">
-          <summary className="cursor-pointer text-sm font-semibold text-neutral-300">
+        <details
+          style={{
+            background: C.panel,
+            border: `1px solid ${C.border}`,
+            borderRadius: 14,
+            padding: '14px 18px',
+          }}
+        >
+          <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: C.muted }}>
             Admin Approval Panel (ADMIN_SECRET)
           </summary>
-          <div className="mt-4 space-y-3">
-            <div className="flex gap-2">
+          <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10 }}>
               <input
                 type="password"
                 value={adminSecret}
                 onChange={(e) => setAdminSecret(e.target.value)}
                 placeholder="Paste ADMIN_SECRET"
-                className="flex-1 rounded-xl bg-neutral-950 border border-neutral-700 px-3.5 py-2 text-sm"
+                style={inputStyle}
               />
               <button
                 type="button"
                 onClick={loadAdminRequests}
-                className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-sm font-medium"
+                style={{
+                  padding: '9px 16px',
+                  borderRadius: 9,
+                  background: C.raised,
+                  border: `1px solid ${C.border}`,
+                  color: C.text,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
               >
                 Load Requests
               </button>
             </div>
-            {adminErr && <p className="text-xs text-rose-400">{adminErr}</p>}
+            {adminErr && <p style={{ margin: 0, fontSize: 12, color: C.red }}>{adminErr}</p>}
             {requests.length > 0 && (
-              <ul className="divide-y divide-neutral-800 text-sm">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {requests.map((r) => (
-                  <li key={r.email} className="py-2.5 flex items-center justify-between gap-3">
+                  <div
+                    key={r.email}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '10px 12px',
+                      borderRadius: 9,
+                      background: C.bg,
+                      border: `1px solid ${C.border}`,
+                      fontSize: 13,
+                    }}
+                  >
                     <div>
-                      <span className="font-mono">{r.email}</span>{' '}
-                      <span className="text-xs px-2 py-0.5 rounded bg-neutral-800 text-neutral-300">
+                      <span style={{ fontFamily: mono }}>{r.email}</span>{' '}
+                      <span
+                        style={{
+                          fontSize: 11,
+                          padding: '2px 7px',
+                          borderRadius: 4,
+                          background: C.raised,
+                          color: C.muted,
+                          marginLeft: 6,
+                        }}
+                      >
                         {r.status}
                       </span>
                     </div>
-                    <div className="flex gap-2">
+                    <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         type="button"
                         onClick={() => updateRequest(r.email, 'approve')}
-                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium"
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: 6,
+                          border: 'none',
+                          background: C.green,
+                          color: '#0a0d13',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
                       >
                         Approve
                       </button>
                       <button
                         type="button"
                         onClick={() => updateRequest(r.email, 'revoke')}
-                        className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-xs font-medium"
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: 6,
+                          border: 'none',
+                          background: C.red,
+                          color: '#0a0d13',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
                       >
                         Revoke
                       </button>
                     </div>
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
         </details>
