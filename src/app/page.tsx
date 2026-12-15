@@ -1,307 +1,574 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type { MonidTraceStep, PipelineState } from '@/lib/types';
+import { useCallback, useEffect, useState } from 'react';
+import type { DashboardSnapshot, ProviderView } from '@/lib/dashboard';
+import type { OutboxItem, SequenceChannel, SignalLead } from '@/lib/types';
 
-interface ChatMsg {
-  role: 'user' | 'agent';
-  text: string;
-}
-
-const FLOW: { label: string; cmd: string }[] = [
-  { label: '1 · scan', cmd: 'scan' },
-  { label: '2 · approve 1', cmd: 'approve 1' },
-  { label: '3 · signals e2b.dev', cmd: 'signals e2b.dev' },
-  { label: '4 · leads founder at e2b.dev', cmd: 'leads founder at e2b.dev' },
-  { label: '5 · enrich stripe.com', cmd: 'enrich stripe.com' },
-  { label: '6 · email Patrick Collison stripe.com', cmd: 'email Patrick Collison stripe.com' },
-  { label: '7 · research stripe.com', cmd: 'research stripe.com: what did they launch recently' },
-  { label: '8 · export', cmd: 'export' },
-];
-const EXTRA = ['help', 'status', 'enrich 1', 'watch E2B'];
-
+// ---------- design tokens (dark, clinical) ----------
 const C = {
-  bg: '#111827',
-  panel: '#0b0f17',
-  border: '#1f2937',
-  text: '#f9fafb',
-  muted: '#9ca3af',
+  bg: '#0a0d13',
+  panel: '#10141c',
+  raised: '#161b25',
+  border: '#232a36',
+  text: '#e6e9ef',
+  muted: '#8b93a3',
+  accent: '#5eead4',
   green: '#34d399',
-  red: '#f87171',
   amber: '#fbbf24',
-  blue: '#0a84ff',
+  red: '#f87171',
+  blue: '#60a5fa',
   grey: '#6b7280',
 };
+const mono = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 
-type TraceKind = 'error' | 'demo' | 'paid' | 'free';
+type Tab = 'providers' | 'icp' | 'leads' | 'sequences' | 'queue';
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: 'providers', label: 'Providers' },
+  { id: 'icp', label: 'Auto-ICP' },
+  { id: 'leads', label: 'Lead Pipeline' },
+  { id: 'sequences', label: 'Sequences & A/B' },
+  { id: 'queue', label: 'Approval Queue' },
+];
 
-function classify(t: MonidTraceStep): TraceKind {
-  if (/^Error on/.test(t.summary)) return 'error';
-  if (/^\s*\[(demo|sample)\]/i.test(t.summary) || /\[(demo|sample)\]/i.test(t.summary)) return 'demo';
-  return t.costUsd > 0 ? 'paid' : 'free';
-}
-
-const KIND_STYLE: Record<TraceKind, { border: string; head: string; text: string; opacity: number }> = {
-  error: { border: '#7f1d1d', head: C.red, text: '#fecaca', opacity: 1 },
-  demo: { border: '#374151', head: C.grey, text: C.grey, opacity: 0.7 },
-  paid: { border: '#78350f', head: C.amber, text: '#e5e7eb', opacity: 1 },
-  free: { border: '#065f46', head: C.green, text: '#e5e7eb', opacity: 1 },
-};
-
-function Badge({ bg, fg, children }: { bg: string; fg: string; children: React.ReactNode }) {
+// ---------- primitives ----------
+function Badge({ color, children }: { color: string; children: React.ReactNode }) {
   return (
-    <span style={{ background: bg, color: fg, fontSize: 12, fontWeight: 700, padding: '2px 8px', borderRadius: 999, letterSpacing: 0.4 }}>
+    <span style={{ border: `1px solid ${color}55`, background: `${color}1a`, color, fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 4, whiteSpace: 'nowrap' }}>
       {children}
     </span>
   );
 }
 
-export default function HomePage() {
-  const [messages, setMessages] = useState<ChatMsg[]>([
-    {
-      role: 'agent',
-      text: 'Keiki + Monid GTM Radar ready. Text "scan" to run $0 FreeAPI discovery (Reddit + YouTube + TikTok), then "enrich 1" for targeted LinkedIn outbound.',
-    },
-  ]);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [pending, setPending] = useState('');
-  const [elapsed, setElapsed] = useState(0);
-  const [state, setState] = useState<PipelineState | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+function Btn({
+  onClick,
+  disabled,
+  tone = 'default',
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  tone?: 'default' | 'primary' | 'danger' | 'success';
+  children: React.ReactNode;
+}) {
+  const color = tone === 'primary' ? C.accent : tone === 'danger' ? C.red : tone === 'success' ? C.green : C.muted;
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        background: 'transparent',
+        color: disabled ? C.grey : color,
+        border: `1px solid ${disabled ? C.border : `${color}77`}`,
+        borderRadius: 5,
+        padding: '4px 10px',
+        fontSize: 12,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        fontFamily: 'inherit',
+      }}
+    >
+      {children}
+    </button>
+  );
+}
 
-  useEffect(() => {
-    fetch('/api/demo')
-      .then((r) => r.json())
-      .then((d: PipelineState) => setState(d))
-      .catch(() => {});
+const inputStyle: React.CSSProperties = {
+  background: C.bg,
+  color: C.text,
+  border: `1px solid ${C.border}`,
+  borderRadius: 5,
+  padding: '6px 9px',
+  fontSize: 13,
+  fontFamily: 'inherit',
+  boxSizing: 'border-box',
+};
+
+function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 8, marginBottom: 16 }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', borderBottom: `1px solid ${C.border}` }}>
+        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 600, letterSpacing: 0.3, textTransform: 'uppercase', color: C.muted }}>{title}</h2>
+        {right}
+      </header>
+      <div style={{ padding: 14 }}>{children}</div>
+    </section>
+  );
+}
+
+const th: React.CSSProperties = { textAlign: 'left', fontWeight: 500, color: C.muted, fontSize: 11, textTransform: 'uppercase', padding: '6px 8px', borderBottom: `1px solid ${C.border}` };
+const td: React.CSSProperties = { padding: '8px', borderBottom: `1px solid ${C.border}`, fontSize: 13, verticalAlign: 'top' };
+
+function confidenceBadge(lead: SignalLead) {
+  const c = lead.linkedinProfile?.confidence;
+  if (!c) return <Badge color={C.grey}>unresolved</Badge>;
+  return <Badge color={c === 'high' ? C.green : c === 'medium' ? C.amber : C.red}>{c}</Badge>;
+}
+
+const STATUS_COLOR: Record<OutboxItem['status'], string> = {
+  pending_approval: C.amber,
+  approved: C.blue,
+  sent: C.green,
+  rejected: C.grey,
+  blocked: C.red,
+  cancelled: C.grey,
+};
+
+const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+
+// ---------- page ----------
+export default function CommandCenter() {
+  const [snap, setSnap] = useState<DashboardSnapshot | null>(null);
+  const [tab, setTab] = useState<Tab>('leads');
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<{ command: string; reply: string; error?: boolean } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/state', { cache: 'no-store' });
+      const data = (await res.json()) as DashboardSnapshot & { error?: string };
+      if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setSnap(data);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, loading]);
+    void refresh();
+  }, [refresh]);
 
-  useEffect(() => {
-    if (!loading) return;
-    setElapsed(0);
-    const start = Date.now();
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500);
-    return () => clearInterval(id);
-  }, [loading]);
-
-  async function send(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed || loading) return;
-    setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
-    setInput('');
-    setPending(trimmed);
-    setLoading(true);
+  const run = useCallback(async (command: string) => {
+    setBusy(true);
     try {
-      const res = await fetch('/api/demo', {
+      const res = await fetch('/api/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({ command }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { reply: string; state: PipelineState };
-      setMessages((prev) => [...prev, { role: 'agent', text: data.reply }]);
-      setState(data.state);
+      const data = (await res.json()) as { reply?: string; state?: DashboardSnapshot; error?: string };
+      if (data.state) setSnap(data.state);
+      setLog({ command, reply: data.reply ?? data.error ?? `HTTP ${res.status}`, error: !res.ok });
     } catch (err) {
-      setMessages((prev) => [...prev, { role: 'agent', text: `Error: ${err instanceof Error ? err.message : String(err)}` }]);
+      setLog({ command, reply: err instanceof Error ? err.message : String(err), error: true });
     } finally {
-      setLoading(false);
-      setPending('');
+      setBusy(false);
     }
-  }
+  }, []);
 
-  const spent = state?.totalSpentUsd ?? 0;
-  const traces = state?.traces ?? [];
-  const demoCount = traces.filter((t) => classify(t) === 'demo').length;
-  const sampleLeads = (state?.leads ?? []).filter((l) => /\[sample\]/i.test(l.title)).length;
-
-  const btn = (active: boolean): React.CSSProperties => ({
-    background: active ? C.border : '#1f2937',
-    color: '#e5e7eb',
-    border: '1px solid #374151',
-    borderRadius: 999,
-    padding: '8px 16px',
-    fontSize: 15,
-    fontWeight: 600,
-    cursor: loading ? 'not-allowed' : 'pointer',
-    opacity: loading ? 0.5 : 1,
-  });
+  const openQueue = snap?.outbox.filter((m) => m.status === 'pending_approval' || m.status === 'approved' || m.status === 'blocked') ?? [];
 
   return (
-    <main style={{ maxWidth: 1760, margin: '0 auto', padding: 24, display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 24 }}>
-      <style>{`
-        @keyframes sgtm-dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-        @keyframes sgtm-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
-      `}</style>
-
-      <section style={{ background: C.bg, borderRadius: 24, border: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column', height: '92vh' }}>
-        <header style={{ padding: '16px 22px', borderBottom: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 20 }}>SteroidGTM · iMessage Agent</div>
-            <div style={{ fontSize: 14, color: C.muted }}>Keiki iMessage + Monid FreeAPI ($0 discovery) + OpenGrowth + Waterfall LinkedIn</div>
-          </div>
-          <span style={{ fontSize: 13, background: '#065f46', color: '#a7f3d0', padding: '6px 12px', borderRadius: 999, whiteSpace: 'nowrap' }}>
-            Open-source alternative to PumpGTM's signal-finding + DM drafting
-          </span>
-        </header>
-
-        <div style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {messages.map((m, i) => (
-            <div
-              key={i}
-              style={{
-                alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                maxWidth: '80%',
-                background: m.role === 'user' ? C.blue : '#262b36',
-                color: C.text,
-                padding: '12px 18px',
-                borderRadius: 22,
-                borderBottomRightRadius: m.role === 'user' ? 6 : 22,
-                borderBottomLeftRadius: m.role === 'agent' ? 6 : 22,
-                whiteSpace: 'pre-wrap',
-                overflowWrap: 'anywhere',
-                fontSize: 17,
-                lineHeight: 1.45,
-              }}
-            >
-              {m.text}
-            </div>
-          ))}
-          {loading && (
-            <div style={{ alignSelf: 'flex-start', maxWidth: '80%' }}>
-              <div style={{ background: '#262b36', borderRadius: 22, borderBottomLeftRadius: 6, padding: '14px 20px', display: 'inline-flex', gap: 6 }}>
-                {[0, 1, 2].map((d) => (
-                  <span
-                    key={d}
-                    style={{ width: 9, height: 9, borderRadius: '50%', background: '#9ca3af', animation: `sgtm-dot 1.2s ${d * 0.18}s infinite` }}
-                  />
-                ))}
-              </div>
-              <div style={{ fontSize: 14, color: C.muted, marginTop: 6, marginLeft: 6 }}>
-                Running &quot;{pending}&quot; via Monid... {elapsed}s {elapsed > 5 ? '(live API calls can take up to ~45s)' : ''}
-              </div>
-            </div>
-          )}
-          <div ref={endRef} />
+    <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontSize: 14 }}>
+      <header style={{ borderBottom: `1px solid ${C.border}`, padding: '14px 24px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div style={{ fontWeight: 700, letterSpacing: 0.4 }}>
+          SteroidGTM <span style={{ color: C.muted, fontWeight: 400 }}>· Command Center</span>
         </div>
-
-        {loading && (
-          <div style={{ height: 3, background: C.border, overflow: 'hidden' }}>
-            <div style={{ height: '100%', width: '40%', background: C.blue, animation: 'sgtm-bar 1.2s linear infinite' }} />
+        {snap && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Badge color={snap.monidConnected ? C.green : C.grey}>Monid {snap.monidConnected ? 'connected' : 'not connected'}</Badge>
+            <Badge color={C.blue}>{snap.leads.length} leads</Badge>
+            <Badge color={openQueue.length ? C.amber : C.grey}>{openQueue.length} awaiting action</Badge>
+            <Badge color={C.muted}>spend ${snap.totalSpentUsd.toFixed(3)}</Badge>
           </div>
         )}
-
-        <div style={{ padding: '10px 18px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: `1px solid ${C.border}` }}>
-          {FLOW.map((f) => (
-            <button key={f.cmd} disabled={loading} onClick={() => void send(f.cmd)} style={{ ...btn(false), background: '#0a2a52', borderColor: C.blue }}>
-              {f.label}
-            </button>
-          ))}
-          <span style={{ width: 1, height: 24, background: '#374151', margin: '0 4px' }} />
-          {EXTRA.map((cmd) => (
-            <button key={cmd} disabled={loading} onClick={() => void send(cmd)} style={btn(false)}>
-              {cmd}
-            </button>
-          ))}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <Btn onClick={() => void refresh()} disabled={busy}>Refresh</Btn>
+          <a href="/simulator" style={{ color: C.muted, fontSize: 12, alignSelf: 'center' }}>iMessage simulator →</a>
         </div>
+      </header>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send(input);
-          }}
-          style={{ padding: 16, display: 'flex', gap: 10, borderTop: `1px solid ${C.border}` }}
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            disabled={loading}
-            placeholder='Text your GTM agent (e.g. "scan ai sandbox")...'
-            style={{ flex: 1, background: C.panel, color: C.text, border: '1px solid #374151', borderRadius: 999, padding: '12px 18px', fontSize: 17, outline: 'none' }}
-          />
+      <nav style={{ display: 'flex', gap: 2, padding: '0 24px', borderBottom: `1px solid ${C.border}` }}>
+        {TABS.map((t) => (
           <button
-            type="submit"
-            disabled={loading}
-            style={{ background: C.blue, color: '#fff', border: 'none', borderRadius: 999, padding: '12px 24px', fontSize: 17, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1 }}
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              borderBottom: `2px solid ${tab === t.id ? C.accent : 'transparent'}`,
+              color: tab === t.id ? C.text : C.muted,
+              padding: '10px 14px',
+              cursor: 'pointer',
+              fontSize: 13,
+              fontFamily: 'inherit',
+            }}
           >
-            {loading ? '...' : 'Send'}
+            {t.label}
+            {t.id === 'queue' && openQueue.length > 0 ? ` (${openQueue.length})` : ''}
           </button>
-        </form>
-      </section>
+        ))}
+      </nav>
 
-      <section style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '92vh', overflowY: 'auto' }}>
-        <div style={{ background: C.bg, borderRadius: 18, border: `1px solid ${C.border}`, padding: '18px 20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', gap: 16, textAlign: 'center' }}>
-            <div>
-              <div style={{ fontSize: 13, color: C.muted, textTransform: 'uppercase', letterSpacing: 1 }}>PumpGTM: from</div>
-              <div style={{ fontSize: 34, fontWeight: 800, color: C.red }}>$75/mo <span style={{ fontSize: 15, fontWeight: 600 }}>per LinkedIn seat</span></div>
-            </div>
-            <div style={{ fontSize: 22, color: C.grey }}>vs</div>
-            <div>
-              <div style={{ fontSize: 13, color: C.muted, textTransform: 'uppercase', letterSpacing: 1 }}>SteroidGTM Monid spend</div>
-              <div style={{ fontSize: 34, fontWeight: 800, color: C.green }}>${spent.toFixed(2)}</div>
-            </div>
-          </div>
-        </div>
+      <main style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }}>
+        {loadError && <Panel title="Error">Could not load state: {loadError}</Panel>}
+        {!snap && !loadError && <div style={{ color: C.muted }}>Loading…</div>}
+        {snap && tab === 'providers' && <ProvidersTab providers={snap.providers} run={run} busy={busy} />}
+        {snap && tab === 'icp' && <IcpTab snap={snap} run={run} busy={busy} />}
+        {snap && tab === 'leads' && <LeadsTab snap={snap} run={run} busy={busy} />}
+        {snap && tab === 'sequences' && <SequencesTab snap={snap} run={run} busy={busy} />}
+        {snap && tab === 'queue' && <QueueTab snap={snap} items={openQueue} run={run} busy={busy} />}
 
-        <div style={{ background: C.bg, borderRadius: 18, border: `1px solid ${C.border}`, padding: 18 }}>
-          <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Niche Config (`radar.config.json`)</h2>
-          <div style={{ fontSize: 15, color: C.muted, lineHeight: 1.6 }}>
-            <div><strong>Product:</strong> {state?.config.productName ?? 'Loading...'}</div>
-            <div><strong>ICP:</strong> {state?.config.icp ?? '...'}</div>
-            <div><strong>FreeAPI ($0):</strong> {state?.config.freeChannels.join(', ') ?? 'reddit, youtube, tiktok'}</div>
-            <div><strong>Targeted Outbound:</strong> {state?.config.outboundChannel ?? 'linkedin'}</div>
-            <div><strong>Leads:</strong> {state?.leads.length ?? 0}</div>
-          </div>
-        </div>
-
-        <div style={{ background: C.bg, borderRadius: 18, border: `1px solid ${C.border}`, padding: 18, flex: 1 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>Monid Discover → Inspect → Run Trace</h2>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <Badge bg="#064e3b" fg="#6ee7b7">$0 free</Badge>
-              <Badge bg="#78350f" fg="#fde68a">paid</Badge>
-              <Badge bg="#7f1d1d" fg="#fecaca">error</Badge>
-              <Badge bg="#374151" fg="#9ca3af">demo</Badge>
-            </div>
-          </div>
-
-          {(demoCount > 0 || sampleLeads > 0) && (
-            <div style={{ fontSize: 14, color: '#d1d5db', background: '#1f2937', border: '1px dashed #6b7280', borderRadius: 10, padding: '8px 12px', marginBottom: 10 }}>
-              Some items below are DEMO / sample data (greyed), not live results.
-              {sampleLeads > 0 ? ` ${sampleLeads} sample lead(s).` : ''}
-            </div>
-          )}
-
-          {traces.length ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {traces.slice(0, 12).map((t, i) => {
-                const kind = classify(t);
-                const s = KIND_STYLE[kind];
-                return (
-                  <div key={i} style={{ fontSize: 15, background: C.panel, padding: 12, borderRadius: 12, border: `1px solid ${s.border}`, opacity: s.opacity }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, color: s.head, fontWeight: 700 }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        {t.step.toUpperCase()} · {t.channel}
-                        {kind === 'demo' && <Badge bg="#374151" fg="#d1d5db">demo</Badge>}
-                        {kind === 'error' && <Badge bg="#7f1d1d" fg="#fecaca">error</Badge>}
-                      </span>
-                      <span>{t.costUsd > 0 ? `$${t.costUsd.toFixed(2)}` : '$0 free'}</span>
-                    </div>
-                    <div style={{ color: s.text, marginTop: 5, overflowWrap: 'anywhere' }}>{t.summary}</div>
-                  </div>
-                );
-              })}
-            </div>
+        <Panel title={busy ? 'Running…' : 'Last command'}>
+          {log ? (
+            <>
+              <div style={{ fontFamily: mono, fontSize: 12, color: C.accent, marginBottom: 8 }}>&gt; {log.command}</div>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: mono, fontSize: 12, color: log.error ? C.red : C.text }}>{log.reply}</pre>
+            </>
           ) : (
-            <div style={{ fontSize: 15, color: '#6b7280' }}>Run &quot;scan&quot; to see live Monid FreeAPI + LinkedIn traces.</div>
+            <span style={{ color: C.muted }}>Command output appears here.</span>
           )}
+        </Panel>
+      </main>
+    </div>
+  );
+}
+
+interface TabProps {
+  run: (command: string) => Promise<void>;
+  busy: boolean;
+}
+
+// ---------- Providers ----------
+function ProvidersTab({ providers, run, busy }: TabProps & { providers: ProviderView[] }) {
+  return (
+    <Panel title="Providers · run order: $0 first, then paid only within budget">
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            <th style={th}>#</th>
+            <th style={th}>Provider</th>
+            <th style={th}>Cost</th>
+            <th style={th}>Capabilities</th>
+            <th style={th}>Status</th>
+            <th style={th} />
+          </tr>
+        </thead>
+        <tbody>
+          {providers.map((p, i) => (
+            <tr key={p.id}>
+              <td style={{ ...td, color: C.muted, fontFamily: mono }}>{i + 1}</td>
+              <td style={td}>
+                <div style={{ fontFamily: mono }}>{p.id}</div>
+                <div style={{ color: C.muted, fontSize: 12 }}>{p.name}</div>
+              </td>
+              <td style={td}>{p.costUsd === 0 ? <Badge color={C.green}>$0</Badge> : <Badge color={C.amber}>${p.costUsd}</Badge>}</td>
+              <td style={td}>
+                <div style={{ display: 'flex', gap: 4 }}>{p.capabilities.map((c) => <Badge key={c} color={C.blue}>{c}</Badge>)}</div>
+              </td>
+              <td style={td}>
+                {!p.enabled ? <Badge color={C.grey}>disabled</Badge> : p.available ? <Badge color={C.green}>active</Badge> : <Badge color={C.amber}>unavailable</Badge>}
+                {p.enabled && !p.available && p.requires && <div style={{ color: C.muted, fontSize: 11, marginTop: 4 }}>{p.requires}</div>}
+              </td>
+              <td style={{ ...td, textAlign: 'right' }}>
+                <Btn disabled={busy} tone={p.enabled ? 'danger' : 'success'} onClick={() => void run(`providers ${p.enabled ? 'disable' : 'enable'} ${p.id}`)}>
+                  {p.enabled ? 'Disable' : 'Enable'}
+                </Btn>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Panel>
+  );
+}
+
+// ---------- Auto-ICP ----------
+function IcpTab({ snap, run, busy }: TabProps & { snap: DashboardSnapshot }) {
+  const [input, setInput] = useState('');
+  const c = snap.config;
+  const row = (label: string, value: React.ReactNode) => (
+    <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 12, padding: '6px 0', borderBottom: `1px solid ${C.border}` }}>
+      <div style={{ color: C.muted, fontSize: 12 }}>{label}</div>
+      <div>{value}</div>
+    </div>
+  );
+  const chips = (xs: string[] | undefined, color: string) =>
+    xs && xs.length ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{xs.map((x) => <Badge key={x} color={color}>{x}</Badge>)}</div> : <span style={{ color: C.muted }}>none</span>;
+  return (
+    <>
+      <Panel title="Infer ICP from a URL or description">
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            style={{ ...inputStyle, flex: 1 }}
+            value={input}
+            placeholder="e2b.dev  or  “Fast microVM sandboxes for AI agents”"
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && input.trim() && !busy) void run(`icp from ${input.trim()}`);
+            }}
+          />
+          <Btn tone="primary" disabled={busy || !input.trim()} onClick={() => void run(`icp from ${input.trim()}`)}>
+            Infer &amp; save
+          </Btn>
         </div>
-      </section>
-    </main>
+        <div style={{ color: C.muted, fontSize: 12, marginTop: 8 }}>Deterministic: same input, same ICP. URLs are fetched once ($0); offline falls back to the domain name.</div>
+      </Panel>
+      <Panel title="Current ICP">
+        {row('Product', c.productName)}
+        {row('ICP', c.icp)}
+        {row('Roles', chips(c.icpRoles, C.blue))}
+        {row('Pain keywords', chips(c.painKeywords, C.amber))}
+        {row('Scan keywords', chips(c.keywords, C.accent))}
+        {row('Competitors', chips(c.competitors, C.red))}
+      </Panel>
+    </>
+  );
+}
+
+// ---------- Leads ----------
+function LeadsTab({ snap, run, busy }: TabProps & { snap: DashboardSnapshot }) {
+  const [q, setQ] = useState('');
+  return (
+    <Panel
+      title={`Lead pipeline · last scan ${snap.lastScanAt ? new Date(snap.lastScanAt).toLocaleString() : 'never'}`}
+      right={
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input style={{ ...inputStyle, width: 220 }} placeholder={snap.config.keywords.join(', ')} value={q} onChange={(e) => setQ(e.target.value)} />
+          <Btn tone="primary" disabled={busy} onClick={() => void run(q.trim() ? `scan ${q.trim()}` : 'scan')}>Scan ($0)</Btn>
+        </div>
+      }
+    >
+      {snap.leads.length === 0 ? (
+        <div style={{ color: C.muted }}>No leads yet. Run a scan.</div>
+      ) : (
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <th style={th}>#</th>
+              <th style={th}>Lead</th>
+              <th style={th}>Intent</th>
+              <th style={th}>Identity</th>
+              <th style={th}>Status</th>
+              <th style={th} />
+            </tr>
+          </thead>
+          <tbody>
+            {snap.leads.map((l) => (
+              <tr key={l.id}>
+                <td style={{ ...td, fontFamily: mono, color: C.muted }}>{l.index}</td>
+                <td style={td}>
+                  <div>
+                    <Badge color={C.muted}>{l.source}</Badge> <span style={{ fontFamily: mono }}>{l.author}</span>
+                  </div>
+                  <a href={l.url} target="_blank" rel="noreferrer" style={{ color: C.blue, fontSize: 12 }}>
+                    {l.title}
+                  </a>
+                  <div style={{ color: C.muted, fontSize: 11, marginTop: 2 }}>{l.intentReason}</div>
+                </td>
+                <td style={{ ...td, fontFamily: mono }}>{l.intentScore}/10</td>
+                <td style={td}>
+                  {confidenceBadge(l)}
+                  {l.linkedinProfile && l.linkedinProfile.confidence !== 'low' && (
+                    <div style={{ fontSize: 12, marginTop: 4 }}>
+                      {l.linkedinProfile.name} · {l.linkedinProfile.company}
+                      {l.linkedinProfile.verified && (
+                        <>
+                          {' '}
+                          <a href={l.linkedinProfile.profileUrl} target="_blank" rel="noreferrer" style={{ color: C.blue }}>
+                            LinkedIn
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </td>
+                <td style={td}>
+                  <Badge color={l.status === 'approved' ? C.green : l.status === 'skipped' ? C.grey : l.status === 'enriched' ? C.blue : C.muted}>{l.status}</Badge>
+                </td>
+                <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  <div style={{ display: 'inline-flex', gap: 4 }}>
+                    <Btn disabled={busy} onClick={() => void run(`who ${l.source}:${l.author}`)}>Who</Btn>
+                    <Btn disabled={busy} tone="primary" onClick={() => void run(`enrich ${l.index}`)}>Enrich</Btn>
+                    <Btn disabled={busy} tone="danger" onClick={() => void run(`skip ${l.index}`)}>Skip</Btn>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div style={{ color: C.muted, fontSize: 12, marginTop: 10 }}>
+        “Who” shows the free identity card with evidence. “Enrich” only pays for LinkedIn at medium/high confidence. The identity card appears in Last command below.
+      </div>
+    </Panel>
+  );
+}
+
+// ---------- Sequences ----------
+function SequencesTab({ snap, run, busy }: TabProps & { snap: DashboardSnapshot }) {
+  const [name, setName] = useState('');
+  const [spec, setSpec] = useState('');
+  const [enroll, setEnroll] = useState<Record<string, string>>({});
+  const create = () => {
+    const n = name.trim().replace(/:/g, ' ');
+    if (!n) return;
+    void run(spec.trim() ? `seq create ${n}: ${spec.trim()}` : `seq create ${n}`);
+  };
+  return (
+    <>
+      <Panel title="New sequence">
+        <div style={{ display: 'grid', gap: 8 }}>
+          <input style={inputStyle} placeholder="Name, e.g. Sandbox launch" value={name} onChange={(e) => setName(e.target.value)} />
+          <textarea
+            style={{ ...inputStyle, minHeight: 90, fontFamily: mono, fontSize: 12 }}
+            placeholder={'Optional, one step per line (blank = default 4-step email → LinkedIn → X → email):\nemail@0 Subject A :: Body A || Subject B :: Body B\nlinkedin@2 {{dm}}\nx@3 Variant A || Variant B'}
+            value={spec}
+            onChange={(e) => setSpec(e.target.value)}
+          />
+          <div>
+            <Btn tone="primary" disabled={busy || !name.trim()} onClick={create}>Create sequence</Btn>
+          </div>
+        </div>
+      </Panel>
+
+      {snap.sequences.length === 0 && <div style={{ color: C.muted, marginBottom: 16 }}>No sequences yet.</div>}
+      {snap.sequences.map((s) => (
+        <Panel
+          key={s.id}
+          title={`${s.id} · ${s.name}`}
+          right={
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                style={{ ...inputStyle, width: 130 }}
+                placeholder="lead #s: 1,2,3"
+                value={enroll[s.id] ?? ''}
+                onChange={(e) => setEnroll({ ...enroll, [s.id]: e.target.value })}
+              />
+              <Btn
+                tone="primary"
+                disabled={busy || !/\d/.test(enroll[s.id] ?? '')}
+                onClick={() => void run(`seq enroll ${s.id} ${(enroll[s.id] ?? '').replace(/[^\d,\s]/g, '')}`)}
+              >
+                Enroll
+              </Btn>
+            </div>
+          }
+        >
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            <Badge color={C.blue}>{s.stats.enrolled} enrolled</Badge>
+            <Badge color={C.accent}>{s.stats.active} active</Badge>
+            <Badge color={C.green}>{s.stats.replied} replied</Badge>
+            <Badge color={C.green}>{s.stats.meetings} meetings</Badge>
+            <Badge color={C.amber}>{s.stats.pendingApproval} awaiting approval</Badge>
+            <Badge color={C.red}>{s.stats.blocked} blocked</Badge>
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th style={th}>Step</th>
+                <th style={th}>Channel</th>
+                <th style={th}>Delay</th>
+                <th style={th}>Variant</th>
+                <th style={th}>Message</th>
+                <th style={th}>Sent</th>
+                <th style={th}>Reply rate</th>
+                <th style={th}>Meeting rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.steps.flatMap((st) =>
+                st.variants.map((v) => {
+                  const vs = s.stats.variants.find((x) => x.stepId === st.id && x.variantId === v.id);
+                  return (
+                    <tr key={`${st.id}-${v.id}`}>
+                      <td style={{ ...td, fontFamily: mono }}>{st.id}</td>
+                      <td style={td}><ChannelBadge channel={st.channel} /></td>
+                      <td style={{ ...td, fontFamily: mono }}>+{st.delayDays}d</td>
+                      <td style={{ ...td, fontFamily: mono }}>{v.id}</td>
+                      <td style={{ ...td, fontSize: 12, color: C.muted, maxWidth: 380 }}>
+                        {v.subject && <div style={{ color: C.text }}>{v.subject}</div>}
+                        {v.body}
+                      </td>
+                      <td style={{ ...td, fontFamily: mono }}>{vs?.sent ?? 0}</td>
+                      <td style={{ ...td, fontFamily: mono }}>{vs ? `${pct(vs.replyRate)} (${vs.replies})` : '–'}</td>
+                      <td style={{ ...td, fontFamily: mono }}>{vs ? `${pct(vs.meetingRate)} (${vs.meetings})` : '–'}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+          {s.stats.abVerdicts.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              {s.stats.abVerdicts.map((v) => (
+                <div key={v} style={{ fontSize: 12, color: /wins/.test(v) ? C.green : C.muted, fontFamily: mono }}>A/B · {v}</div>
+              ))}
+            </div>
+          )}
+        </Panel>
+      ))}
+    </>
+  );
+}
+
+function ChannelBadge({ channel }: { channel: SequenceChannel }) {
+  return <Badge color={channel === 'email' ? C.blue : channel === 'linkedin' ? C.accent : C.text}>{channel}</Badge>;
+}
+
+// ---------- Approval queue ----------
+function QueueTab({ snap, items, run, busy }: TabProps & { snap: DashboardSnapshot; items: OutboxItem[] }) {
+  const [contact, setContact] = useState<Record<string, string>>({});
+  const leadOf = (m: OutboxItem) => snap.leads.find((l) => l.id === m.leadId);
+  return (
+    <Panel title="Human-in-the-loop queue · nothing is sent automatically">
+      <div style={{ color: C.muted, fontSize: 12, marginBottom: 12 }}>
+        Approve → send it yourself on the channel → Mark sent. Low-confidence leads can’t be approved or marked sent. “Check due steps” queues the next cadence steps.
+        <span style={{ marginLeft: 8 }}>
+          <Btn disabled={busy} onClick={() => void run('queue')}>Check due steps</Btn>
+        </span>
+      </div>
+      {items.length === 0 && <div style={{ color: C.muted }}>Nothing waiting.</div>}
+      <div style={{ display: 'grid', gap: 10 }}>
+        {items.map((m) => {
+          const lead = leadOf(m);
+          return (
+            <div key={m.id} style={{ background: C.raised, border: `1px solid ${C.border}`, borderLeft: `3px solid ${STATUS_COLOR[m.status]}`, borderRadius: 6, padding: 12 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+                <span style={{ fontFamily: mono, color: C.muted }}>{m.id}</span>
+                <Badge color={STATUS_COLOR[m.status]}>{m.status.replace('_', ' ')}</Badge>
+                <ChannelBadge channel={m.channel} />
+                <span style={{ fontSize: 12, color: C.muted }}>
+                  {m.sequenceId} · step {m.stepId} · variant {m.variantId} · lead #{lead?.index ?? '?'} {lead?.linkedinProfile?.name ?? lead?.author}
+                </span>
+                {lead && confidenceBadge(lead)}
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: C.muted }}>to: {m.to ?? '—'}</span>
+              </div>
+              {m.subject && <div style={{ fontWeight: 600, marginBottom: 4 }}>{m.subject}</div>}
+              <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{m.body}</div>
+              {m.blockReason && <div style={{ color: C.red, fontSize: 12, marginTop: 8 }}>Blocked: {m.blockReason}</div>}
+              <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                {m.status === 'pending_approval' && <Btn tone="success" disabled={busy} onClick={() => void run(`q approve ${m.id}`)}>Approve</Btn>}
+                {m.status === 'approved' && <Btn tone="primary" disabled={busy} onClick={() => void run(`q sent ${m.id}`)}>Mark sent</Btn>}
+                {m.status === 'blocked' && lead && (
+                  <>
+                    <input
+                      style={{ ...inputStyle, width: 220 }}
+                      placeholder={`${m.channel} for lead #${lead.index}`}
+                      value={contact[m.id] ?? ''}
+                      onChange={(e) => setContact({ ...contact, [m.id]: e.target.value })}
+                    />
+                    <Btn
+                      disabled={busy || !(contact[m.id] ?? '').trim() || /\s/.test((contact[m.id] ?? '').trim())}
+                      onClick={() => void run(`contact ${lead.index} ${m.channel} ${(contact[m.id] ?? '').trim()}`)}
+                    >
+                      Save contact
+                    </Btn>
+                    <Btn disabled={busy} onClick={() => void run(`q retry ${m.id}`)}>Retry</Btn>
+                  </>
+                )}
+                <Btn tone="danger" disabled={busy} onClick={() => void run(`q reject ${m.id}`)}>Reject</Btn>
+                {lead && (m.status === 'approved' || m.status === 'pending_approval') && (
+                  <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4 }}>
+                    <Btn disabled={busy} onClick={() => void run(`replied ${lead.index}`)}>Lead replied</Btn>
+                    <Btn disabled={busy} onClick={() => void run(`meeting ${lead.index}`)}>Meeting booked</Btn>
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
   );
 }

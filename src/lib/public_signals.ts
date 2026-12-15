@@ -127,19 +127,39 @@ export async function scanGitHubRepos(keywords: string[]): Promise<{
  * Waterfall Tier 1 ($0.00): Resolves real name, company & blog from GitHub user API before paid LinkedIn.
  */
 export async function lookupGitHubUser(handle: string): Promise<{
+  login?: string;
+  type?: string;
   name?: string;
   company?: string;
   blog?: string;
+  bio?: string;
+  twitterUsername?: string;
 } | null> {
   try {
-    const clean = handle.replace(/^[@u/]+/, '');
+    const clean = handle.replace(/^@/, '');
     const res = await fetch(`https://api.github.com/users/${encodeURIComponent(clean)}`, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'steroidgtm' },
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
-    const u = (await res.json()) as { name?: string; company?: string; blog?: string };
-    return { name: u.name || undefined, company: u.company || undefined, blog: u.blog || undefined };
+    const u = (await res.json()) as {
+      login?: string;
+      type?: string;
+      name?: string;
+      company?: string;
+      blog?: string;
+      bio?: string;
+      twitter_username?: string;
+    };
+    return {
+      login: u.login || undefined,
+      type: u.type || undefined,
+      name: u.name || undefined,
+      company: u.company || undefined,
+      blog: u.blog || undefined,
+      bio: u.bio || undefined,
+      twitterUsername: u.twitter_username || undefined,
+    };
   } catch {
     return null;
   }

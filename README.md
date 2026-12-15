@@ -18,7 +18,8 @@ It does **not** replace their contact databases, automatic multichannel sending,
 | `enrich stripe.com` | Company **waterfall**: datalegion → apollo → akta, cheapest first, stops at the first hit, shows `tried: a(miss) → b(hit)` | ~\$0.01 |
 | `email Patrick Collison stripe.com` | Email **waterfall** (anyapi → outbound.dev), then deliverability check (reversecontact) | ~\$0.012 |
 | `research stripe.com: what did they launch recently` | Web search + page text → answer with numbered source links (LLM if `GEMINI_API_KEY`/`OPENAI_API_KEY` is set, otherwise extractive quotes) | ~\$0.008 |
-| `enrich 1` | LinkedIn lookup for lead #1 from the last scan | per Monid price |
+| `who hn:pg` / `who https://github.com/x` | Identity card: name, company, links, evidence and `high/medium/low` confidence from free sources (GitHub, HN, Reddit, YC, \$0 Monid endpoints). Never assumes a handle on one site is the same person elsewhere unless they linked it | \$0 |
+| `enrich 1` | LinkedIn lookup for lead #1, **only** when identity confidence ≥ medium; a result is kept only if the name (and company, if known) matches. Low-confidence leads can't be approved without `approve N force` | per Monid price |
 | `watch E2B` | Competitor brief | per Monid price |
 | `teardown https://yourstartup.com` | Reads a site and auto-configures ICP + keywords | per Monid price |
 | `approve 1` / `skip 1` | Human-in-the-loop status in `data/opencrm.md` | \$0 |
@@ -41,7 +42,8 @@ Without `MONID_API_KEY`, Monid-backed commands reply with a clearly labelled **D
 ```bash
 npm install
 cp .env.example .env        # add MONID_API_KEY (and Keiki keys for real iMessage)
-npm run dev                 # http://localhost:3000 — iMessage simulator + live Monid trace viewer
+npm run dev                 # http://localhost:3000 — Command Center (providers, ICP, leads, sequences, approval queue)
+                            # http://localhost:3000/simulator — iMessage simulator + live Monid trace viewer
 npm test                    # unit tests (no network; fetch is stubbed)
 ```
 
@@ -51,6 +53,8 @@ For real iMessage, set `KEIKI_SIGNING_SECRET`, `KEIKI_API_KEY`, `KEIKI_CONNECTIO
 - `POST /api/keiki`: signed Keiki webhook (`verifyKeikiRequest`, `createTurnClient`). Returns 401 on a bad signature.
 - `POST /api/digest`: proactive iMessage digest through Keiki's developer messaging API.
 - `GET/POST /api/demo`: local simulator and trace inspector.
+- `GET /api/state`: Command Center snapshot (leads, config, providers in run order, sequences with A/B stats, outbox).
+- `POST /api/command` `{ "command": "..." }`: runs any iMessage command and returns `{ reply, state }`. Local tool with no auth: don't expose it publicly without adding auth.
 
 ## How it's built
 | File | Role |

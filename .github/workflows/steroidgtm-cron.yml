@@ -1,0 +1,46 @@
+name: steroidgtm-cron
+
+# Runs a $0 SteroidGTM scan every 30 minutes against the deployed app.
+# Repo secrets needed:
+#   STEROIDGTM_URL  e.g. https://your-app.vercel.app  (no trailing slash needed)
+#   CRON_SECRET     same value as the CRON_SECRET env var on the deployment
+# GitHub runs schedules on the default branch only, may delay them under load, and pauses
+# them after 60 days without repository activity.
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steroidgtm-cron
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger /api/cron
+        env:
+          STEROIDGTM_URL: ${{ secrets.STEROIDGTM_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STEROIDGTM_URL}" ]; then
+            echo "::error::STEROIDGTM_URL secret is not set"
+            exit 1
+          fi
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "::warning::CRON_SECRET secret is not set; the endpoint will reject the call if the deployment requires it"
+          fi
+          curl --silent --show-error --fail-with-body \
+            --retry 2 --retry-delay 10 --max-time 120 \
+            -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
+            "${STEROIDGTM_URL%/}/api/cron"
+          echo

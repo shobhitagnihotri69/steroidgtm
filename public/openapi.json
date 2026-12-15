@@ -1,0 +1,82 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SteroidGTM API",
+    "version": "0.1.0",
+    "description": "Open-source GTM Engineering & Intent Radar API for ChatGPT Custom GPT Actions and remote agents."
+  },
+  "servers": [
+    {
+      "url": "https://steroidgtm.vercel.app"
+    }
+  ],
+  "paths": {
+    "/api/state": {
+      "get": {
+        "operationId": "getPipelineState",
+        "summary": "Get current SteroidGTM config, leads, providers, and sequence stats",
+        "responses": {
+          "200": {
+            "description": "Current pipeline state"
+          }
+        }
+      }
+    },
+    "/api/command": {
+      "post": {
+        "operationId": "runCommand",
+        "summary": "Execute a SteroidGTM command (scan, who, enrich, icp-from, providers, seq, approve)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["command"],
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "description": "Command string such as 'scan', 'who gh:octocat', 'icp-from https://example.com', or 'providers'"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Command reply and updated state"
+          }
+        }
+      }
+    },
+    "/api/mcp": {
+      "post": {
+        "operationId": "callMcpRpc",
+        "summary": "JSON-RPC 2.0 remote MCP endpoint (initialize, tools/list, tools/call)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["jsonrpc", "method"],
+                "properties": {
+                  "jsonrpc": { "type": "string", "enum": ["2.0"] },
+                  "id": { "type": ["string", "number", "null"] },
+                  "method": { "type": "string" },
+                  "params": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC 2.0 response"
+          }
+        }
+      }
+    }
+  }
+}

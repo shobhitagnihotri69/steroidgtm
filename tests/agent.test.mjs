@@ -99,10 +99,40 @@ test('enrich on an existing lead replies with DEMO and approve/skip update statu
   const enriched = await handleImessageTurn('enrich 1');
   assert.match(enriched, /DEMO/);
 
-  assert.match(await handleImessageTurn('approve 1'), /Approved #1/);
+  // 'alice' has no resolvable identity offline, so approval needs an explicit override.
+  assert.match(await handleImessageTurn('approve 1'), /Not approved/);
+  assert.match(await handleImessageTurn('approve 1 force'), /Approved #1/);
   assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).leads[0].status, 'approved');
   assert.match(await handleImessageTurn('skip 1'), /Skipped #1/);
   assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).leads[0].status, 'skipped');
+});
+
+test('who <handle> returns an identity card; a bare handle with no evidence is LOW and blocked', async () => {
+  const out = await handleImessageTurn('who hn:alice');
+  assert.match(out, /Identity · hackernews:alice · confidence LOW/);
+  assert.match(out, /Outreach: BLOCKED/);
+  assert.match(out, /Cost: \$0\.000/);
+  assert.match(await handleImessageTurn('who'), /Usage: who/);
+});
+
+test('approve is refused for a low-confidence enriched lead unless forced', async () => {
+  const statePath = path.join(tmp, 'data', 'state.json');
+  const cfg = JSON.parse(fs.readFileSync(path.join(tmp, 'radar.config.json'), 'utf8'));
+  const lead = {
+    id: 'hackernews-1-1', index: 1, source: 'hackernews', author: 'carol', title: 'Ask HN: sandbox?',
+    snippet: 's', url: 'https://example.com/3', intentScore: 9, intentReason: 'r',
+    draftReply: 'hi', draftLinkedInDm: 'hey carol', status: 'new', createdAt: new Date().toISOString(),
+  };
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.writeFileSync(statePath, JSON.stringify({ config: cfg, leads: [lead], traces: [] }));
+
+  const enriched = await handleImessageTurn('enrich 1');
+  assert.match(enriched, /confidence: LOW/);
+  assert.match(enriched, /Outreach blocked/);
+  assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).leads[0].status, 'new');
+
+  assert.match(await handleImessageTurn('approve 1'), /Not approved/);
+  assert.match(await handleImessageTurn('approve 1 force'), /Approved #1/);
 });
 
 test('a scan where every source fails keeps the existing pipeline', async () => {

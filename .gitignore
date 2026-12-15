@@ -6,3 +6,4 @@ data/state.json
 *.log
 data/
 tsconfig.tsbuildinfo
+.vercel

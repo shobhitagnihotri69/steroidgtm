@@ -78,3 +78,88 @@ export function saveState(state: PipelineState): void {
 export function findLeadByIndex(leads: SignalLead[], idx: number): SignalLead | undefined {
   return leads.find((l) => l.index === idx);
 }
+
+// ---------------------------------------------------------------------------
+// Durable persistence: Upstash Redis over REST (no SDK). The sync functions above stay the local
+// store; these async ones add Redis as the source of truth when UPSTASH_REDIS_REST_URL/TOKEN are set.
+// ---------------------------------------------------------------------------
+
+interface UpstashConfig {
+  url: string;
+  token: string;
+  key: string;
+}
+
+/** Read at call time so tests and runtime env changes apply. */
+export function getUpstashConfig(): UpstashConfig | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  return { url, token, key: process.env.STEROIDGTM_REDIS_KEY?.trim() || 'steroidgtm:state' };
+}
+
+/** Runs one Redis command via Upstash's REST API: POST <url> with a JSON command array. */
+async function upstash(cfg: UpstashConfig, command: string[]): Promise<unknown> {
+  const res = await fetch(cfg.url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = (await res.json().catch(() => null)) as { result?: unknown; error?: string } | null;
+  if (!res.ok || !body || body.error) {
+    throw new Error(`Upstash ${command[0]} failed (${res.status}): ${body?.error ?? 'no response body'}`);
+  }
+  return body.result ?? null;
+}
+
+/**
+ * Loads state from Upstash when configured, else from disk (loadState()).
+ * An empty Redis key (first run) falls back to the local state so existing data seeds Redis on the next save.
+ * The config stored with the state wins over the local radar.config.json, which may be stale on a fresh
+ * serverless instance.
+ */
+export async function loadStateAsync(): Promise<PipelineState> {
+  const cfg = getUpstashConfig();
+  if (!cfg) return loadState();
+  const raw = await upstash(cfg, ['GET', cfg.key]);
+  if (raw === null || raw === undefined || raw === '') return loadState();
+  if (typeof raw !== 'string') throw new Error('Upstash GET returned a non-string value');
+  const parsed = JSON.parse(raw) as Partial<PipelineState>;
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.leads)) {
+    throw new Error(`Upstash key ${cfg.key} does not hold a SteroidGTM state`);
+  }
+  return {
+    ...parsed,
+    config: parsed.config ?? loadConfig(),
+    leads: parsed.leads,
+    traces: Array.isArray(parsed.traces) ? parsed.traces : [],
+  } as PipelineState;
+}
+
+/** Saves to disk (keeps opencrm.md fresh) and, when configured, to Upstash. Redis errors are thrown, not swallowed. */
+export async function saveStateAsync(state: PipelineState): Promise<void> {
+  saveState(state);
+  const cfg = getUpstashConfig();
+  if (!cfg) return;
+  await upstash(cfg, ['SET', cfg.key, JSON.stringify(state)]);
+}
+
+/**
+ * Runs `fn` (which may use the sync loadState/saveState) against the durable state:
+ * pull from Redis into the local files, run, push the result back. Without Upstash it just runs `fn`.
+ * Last write wins: two overlapping invocations can overwrite each other's changes.
+ */
+export async function withPersistentState<T>(fn: () => Promise<T>): Promise<{ result: T; state: PipelineState }> {
+  if (!getUpstashConfig()) {
+    const result = await fn();
+    return { result, state: loadState() };
+  }
+  const remote = await loadStateAsync();
+  saveConfig(remote.config);
+  saveState(remote);
+  const result = await fn();
+  const state = loadState();
+  await saveStateAsync(state);
+  return { result, state };
+}

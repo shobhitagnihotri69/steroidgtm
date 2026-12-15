@@ -1,8 +1,8 @@
+import { companyCompatible, namesMatch, resolveIdentity, type IdentityCard } from './identity';
+import type { ProviderRegistry } from './providers';
 import {
   lookupDiscordInvite,
   lookupGitHubRepoDetails,
-  lookupGitHubUser,
-  lookupYCCompany,
   scanGitHubRepos,
   scanHackerNews,
 } from './public_signals';
@@ -13,11 +13,11 @@ const MONID_BASE_URL = `${(process.env.MONID_API_BASE_URL?.trim() || 'https://ap
 // Shapes per https://docs.monid.ai/api/{discover,inspect,run}.html
 interface MonidPrice {
   type?: string; // PER_CALL | PER_RESULT
-  amount?: number;
+  amount?: number | { value?: number; currency?: string };
   currency?: string;
 }
 
-interface MonidDiscoverItem {
+export interface MonidDiscoverItem {
   provider?: string;
   providerName?: string;
   endpoint?: string;
@@ -34,10 +34,12 @@ interface MonidRun {
   providerResponse?: { httpStatus?: number; error?: unknown };
 }
 
-function priceUsd(item: MonidDiscoverItem | null | undefined, fallback = 0): number {
+export function priceUsd(item: MonidDiscoverItem | null | undefined, fallback = 0): number {
   const p = item?.price;
   if (typeof p === 'number') return p;
   if (p && typeof p.amount === 'number') return p.amount;
+  // Monid also returns { amount: { value, currency } } (see people.ts priceFromSpec).
+  if (p && typeof p.amount === 'object' && typeof p.amount.value === 'number') return p.amount.value;
   if (typeof item?.cost === 'number') return item.cost;
   return fallback;
 }
@@ -118,7 +120,7 @@ function buildRunInput(
   return Object.keys(input).length > 0 ? input : fallback;
 }
 
-async function inspectInput(
+export async function inspectInput(
   chosen: MonidDiscoverItem,
   apiKey: string,
   values: { query?: string; url?: string; limit?: number },
@@ -161,7 +163,7 @@ export function normalizeItems(raw: unknown): Array<Record<string, unknown>> {
   return [];
 }
 
-function buildDemoSignals(keywords: string[], channels: FreeChannel[]): {
+export function buildDemoSignals(keywords: string[], channels: FreeChannel[]): {
   rawLeads: Array<Omit<SignalLead, 'id' | 'index' | 'intentScore' | 'intentReason' | 'draftReply' | 'draftLinkedInDm' | 'status' | 'createdAt'>>;
   traces: MonidTraceStep[];
 } {
@@ -247,7 +249,9 @@ export function pickText(val: unknown, fallback = ''): string {
 
 export async function scanFreeSignals(
   keywords: string[],
-  channels: FreeChannel[]
+  channels: FreeChannel[],
+  /** includePublic=false skips the HN/GitHub scanners (the provider registry runs those itself). */
+  opts: { includePublic?: boolean } = {}
 ): Promise<{
   mode: 'live' | 'demo';
   rawLeads: Array<Omit<SignalLead, 'id' | 'index' | 'intentScore' | 'intentReason' | 'draftReply' | 'draftLinkedInDm' | 'status' | 'createdAt'>>;
@@ -258,13 +262,11 @@ export async function scanFreeSignals(
     c === 'reddit' || c === 'youtube' || c === 'tiktok'
   );
 
-  // Always run Sandbox Radar's $0 public HN Algolia & GitHub REST scanners in parallel
-  const [hnRes, ghRes] = await Promise.all([
-    scanHackerNews(keywords),
-    scanGitHubRepos(keywords),
-  ]);
-  const publicLeads = [...hnRes.signals, ...ghRes.signals];
-  const publicTraces = [hnRes.trace, ghRes.trace];
+  // Sandbox Radar's $0 public HN Algolia & GitHub REST scanners, in parallel
+  const [hnRes, ghRes] =
+    opts.includePublic === false ? [null, null] : await Promise.all([scanHackerNews(keywords), scanGitHubRepos(keywords)]);
+  const publicLeads = [...(hnRes?.signals ?? []), ...(ghRes?.signals ?? [])];
+  const publicTraces = [hnRes?.trace, ghRes?.trace].filter((t): t is MonidTraceStep => Boolean(t));
 
   if (!apiKey) {
     const skipped: MonidTraceStep = {
@@ -385,33 +387,91 @@ export async function scanFreeSignals(
 }
 
 /**
- * Targeted LinkedIn enrichment via Monid (only called on high-intent leads).
+ * How a LinkedIn profile was obtained:
+ * - self-linked: the person (or a YC page, name-checked) published the URL; $0, no search.
+ * - matched: paid search result verified against the resolved name (+ company when known).
+ * - unverified: paid search ran but no result matched the name; nothing is attached as a match.
+ * - skipped: identity confidence was low, so no paid call was made.
+ * - demo: no MONID_API_KEY.
  */
-export async function enrichLeadOnLinkedIn(lead: SignalLead): Promise<{
+export type LinkedInMatch = 'self-linked' | 'matched' | 'unverified' | 'skipped' | 'demo';
+
+const linkedinSearchUrl = (q: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(q)}`;
+
+/**
+ * Confidence-gated LinkedIn enrichment. Never searches LinkedIn by a raw handle: it needs an identity
+ * with confidence >= medium (a real name plus a company/website or a second source), and it only
+ * accepts a result whose name matches that identity.
+ */
+export async function enrichLeadOnLinkedIn(
+  lead: SignalLead,
+  identity?: IdentityCard
+): Promise<{
   profile: NonNullable<SignalLead['linkedinProfile']>;
   trace: MonidTraceStep;
+  match: LinkedInMatch;
+  identity: IdentityCard;
 }> {
-  const apiKey = getMonidKey();
-  const cleanHandle = lead.author.replace(/^[@u/]+/, '');
+  const id = identity ?? (await resolveIdentity({ handle: lead.author, source: lead.source, url: lead.url }));
   const now = new Date().toISOString();
+  const mkTrace = (summary: string, costUsd = 0, provider = 'linkedin-gate', endpoint?: string): MonidTraceStep => ({
+    step: 'run',
+    channel: 'linkedin',
+    skill: 'linkedin-enrich',
+    provider,
+    endpoint,
+    costUsd,
+    summary,
+    timestamp: now,
+  });
 
+  if (id.links.linkedin) {
+    return {
+      profile: {
+        name: id.name ?? id.handle,
+        headline: 'LinkedIn self-published or name-matched (no paid search)',
+        company: id.company ?? 'unknown',
+        profileUrl: id.links.linkedin,
+        confidence: id.confidence,
+        verified: true,
+      },
+      trace: mkTrace(`LinkedIn for ${id.handle} taken from evidence ($0)`),
+      match: 'self-linked',
+      identity: id,
+    };
+  }
+
+  if (id.confidence === 'low' || !id.name) {
+    return {
+      profile: {
+        name: id.handle,
+        headline: `Unresolved: low identity confidence (${id.reasons.join('; ')}). Verify manually.`,
+        company: id.company ?? 'unknown',
+        profileUrl: linkedinSearchUrl(id.handle),
+        confidence: 'low',
+        verified: false,
+      },
+      trace: mkTrace(`Skipped paid LinkedIn lookup for ${id.handle}: confidence low`),
+      match: 'skipped',
+      identity: id,
+    };
+  }
+
+  const query = [id.name, id.company].filter(Boolean).join(' ');
+  const apiKey = getMonidKey();
   if (!apiKey) {
     return {
       profile: {
-        name: cleanHandle,
-        headline: `[sample] ${lead.source} author (set MONID_API_KEY for a real LinkedIn match)`,
-        company: 'unknown (demo mode)',
-        profileUrl: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(cleanHandle)}`,
+        name: id.name,
+        headline: `[sample] set MONID_API_KEY for a verified LinkedIn match`,
+        company: id.company ?? 'unknown (demo mode)',
+        profileUrl: linkedinSearchUrl(query),
+        confidence: id.confidence,
+        verified: false,
       },
-      trace: {
-        step: 'run',
-        channel: 'linkedin',
-        provider: 'monid-linkedin',
-        endpoint: '/linkedin/people-search',
-        costUsd: 0,
-        summary: `[Demo] Enriched LinkedIn match for ${cleanHandle}`,
-        timestamp: now,
-      },
+      trace: mkTrace(`[Demo] Would search LinkedIn for "${query}"`, 0, 'monid-linkedin', '/linkedin/people-search'),
+      match: 'demo',
+      identity: id,
     };
   }
 
@@ -421,16 +481,11 @@ export async function enrichLeadOnLinkedIn(lead: SignalLead): Promise<{
     apiKey
   );
   const chosen = pickBestEndpoint(discovered.results ?? discovered.tools ?? [], false);
-
   if (!chosen?.endpoint) {
     throw new Error('No LinkedIn enrichment endpoint found on Monid');
   }
 
-  const enrichInput = await inspectInput(chosen, apiKey, { query: cleanHandle, limit: 1 }, {
-    query: cleanHandle,
-    keywords: cleanHandle,
-    limit: 1,
-  });
+  const enrichInput = await inspectInput(chosen, apiKey, { query, limit: 5 }, { query, keywords: query, limit: 5 });
   const runRes = await monidPost<unknown>(
     '/run',
     {
@@ -440,84 +495,63 @@ export async function enrichLeadOnLinkedIn(lead: SignalLead): Promise<{
     },
     apiKey
   );
+  const costUsd = priceUsd(chosen, 0.01);
+  const rows = normalizeItems(runRes);
+  const rowName = (r: Record<string, unknown>) =>
+    pickText(r.fullName ?? r.full_name ?? r.name, '') || [pickText(r.firstName ?? r.first_name, ''), pickText(r.lastName ?? r.last_name, '')].join(' ').trim();
+  const rowCompanyText = (r: Record<string, unknown>) =>
+    [pickText(r.company ?? r.companyName ?? r.company_name, ''), pickText(r.headline ?? r.title, '')].join(' ');
+  const hit = rows.find((r) => namesMatch(id.name, rowName(r)) && companyCompatible(id.company, rowCompanyText(r)));
 
-  const first = normalizeItems(runRes)[0] ?? {};
+  if (!hit) {
+    return {
+      profile: {
+        name: id.name,
+        headline: `No LinkedIn result matched "${query}" (${rows.length} checked). Search link only.`,
+        company: id.company ?? 'unknown',
+        profileUrl: linkedinSearchUrl(query),
+        confidence: id.confidence,
+        verified: false,
+      },
+      trace: mkTrace(`LinkedIn search "${query}": ${rows.length} result(s), none matched name/company`, costUsd, chosen.provider, chosen.endpoint),
+      match: 'unverified',
+      identity: id,
+    };
+  }
+
   return {
     profile: {
-      name: String(first.fullName ?? first.name ?? cleanHandle),
-      headline: String(first.headline ?? first.title ?? 'Builder / Decision Maker'),
-      company: String(first.company ?? first.companyName ?? 'Unknown'),
-      profileUrl: String(
-        first.profileUrl ??
-          first.url ??
-          `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(cleanHandle)}`
-      ),
+      name: rowName(hit),
+      headline: pickText(hit.headline ?? hit.title, 'unknown headline'),
+      company: pickText(hit.company ?? hit.companyName ?? hit.company_name, id.company ?? 'unknown'),
+      profileUrl: pickText(hit.profileUrl ?? hit.linkedinUrl ?? hit.linkedin_url ?? hit.url, linkedinSearchUrl(query)),
+      confidence: id.confidence,
+      verified: true,
     },
-    trace: {
-      step: 'run',
-      channel: 'linkedin',
-      skill: 'linkedin-enrich',
-      provider: chosen.provider,
-      endpoint: chosen.endpoint,
-      costUsd: priceUsd(chosen, 0.01),
-      summary: `Enriched LinkedIn profile for ${cleanHandle} via ${chosen.endpoint}`,
-      timestamp: new Date().toISOString(),
-    },
+    trace: mkTrace(`LinkedIn match for ${id.name} via ${chosen.endpoint} (name${id.company ? ' + company' : ''} verified)`, costUsd, chosen.provider, chosen.endpoint),
+    match: 'matched',
+    identity: id,
   };
 }
 
 /**
- * Cost-aware Enrichment Waterfall (inspired by OpenGTM, zero infra bloat):
- * Tier 1 ($0.00): check free web/GitHub handle context via Monid FreeAPI/discover.
- * Tier 2 (Paid): enrich decision-maker on LinkedIn only after free check.
+ * Free-first enrichment waterfall:
+ * Tier 0/1 ($0): resolveIdentity — the lead's own platform profile, self-published links, a Monid
+ *   endpoint whose listed price is exactly $0 (actually run, not just discovered), YC name-matched links.
+ * Tier 2 (paid): LinkedIn search, only when identity confidence >= medium, and only accepted on a name match.
  */
-export async function runEnrichmentWaterfall(lead: SignalLead): Promise<{
+export async function runEnrichmentWaterfall(lead: SignalLead, registry?: ProviderRegistry): Promise<{
   profile: NonNullable<SignalLead['linkedinProfile']>;
   traces: MonidTraceStep[];
+  match: LinkedInMatch;
+  identity: IdentityCard;
 }> {
-  const apiKey = getMonidKey();
-  const cleanHandle = lead.author.replace(/^[@u/]+/, '');
   const now = new Date().toISOString();
   const traces: MonidTraceStep[] = [];
 
-  // Tier 1 ($0.00): check GitHub REST user profile + YC company page first (Sandbox Radar technique)
-  const [ghUser, ycInfo] = await Promise.all([
-    lookupGitHubUser(cleanHandle),
-    lookupYCCompany(cleanHandle),
-  ]);
-  if (ghUser && (ghUser.name || ghUser.company)) {
-    traces.push({
-      step: 'run',
-      channel: 'github',
-      skill: 'linkedin-enrich',
-      provider: 'github-rest-public',
-      endpoint: `/users/${cleanHandle}`,
-      costUsd: 0,
-      summary: `Waterfall Tier 1 ($0.00): GitHub resolved ${ghUser.name ?? cleanHandle} @ ${ghUser.company ?? 'independent'}`,
-      timestamp: now,
-    });
-  }
-  if (ycInfo?.linkedinUrls.length) {
-    traces.push({
-      step: 'run',
-      channel: 'ycombinator',
-      skill: 'linkedin-enrich',
-      provider: 'yc-company-public',
-      endpoint: `/companies/${ycInfo.company}`,
-      costUsd: 0,
-      summary: `Waterfall Tier 1 ($0.00): YC resolved ${ycInfo.linkedinUrls.length} founder LinkedIn URL(s)${ycInfo.isHiring ? ' (Hiring!)' : ''}`,
-      timestamp: now,
-    });
-    return {
-      profile: {
-        name: ghUser?.name ?? cleanHandle,
-        headline: ycInfo.isHiring ? 'YC Founder (Actively Hiring)' : 'YC Founder',
-        company: ghUser?.company ?? ycInfo.company,
-        profileUrl: ycInfo.linkedinUrls[0],
-      },
-      traces,
-    };
-  }
+  const identity = await resolveIdentity({ handle: lead.author, source: lead.source, url: lead.url }, { registry });
+  traces.push(...identity.traces);
+
   const ghRepoMatch = lead.url.match(/github\.com\/([^/]+\/[^/?#]+)/i);
   if (ghRepoMatch) {
     const repoDetails = await lookupGitHubRepoDetails(ghRepoMatch[1]);
@@ -535,56 +569,9 @@ export async function runEnrichmentWaterfall(lead: SignalLead): Promise<{
     }
   }
 
-  if (!apiKey) {
-    traces.push({
-      step: 'discover',
-      channel: 'web',
-      skill: 'linkedin-enrich',
-      provider: 'waterfall-tier1-free',
-      endpoint: '/free/handle-lookup',
-      costUsd: 0,
-      summary: `[Demo] Waterfall Tier 1 ($0.00): checked public bio/GitHub for ${cleanHandle}`,
-      timestamp: now,
-    });
-    const tier2 = await enrichLeadOnLinkedIn(lead);
-    if (ghUser?.name) tier2.profile.name = ghUser.name;
-    if (ghUser?.company) tier2.profile.company = ghUser.company;
-    traces.push(tier2.trace);
-    return { profile: tier2.profile, traces };
-  }
-
-  // Tier 1: try a $0.00 web/github handle discovery before paid LinkedIn
-  try {
-    const freeDisc = await monidPost<{ results?: MonidDiscoverItem[]; tools?: MonidDiscoverItem[] }>(
-      '/discover',
-      { query: 'free github user search' },
-      apiKey
-    );
-    const freeTool = pickBestEndpoint(freeDisc.results ?? freeDisc.tools ?? [], true);
-    traces.push({
-      step: 'discover',
-      channel: 'github',
-      skill: 'linkedin-enrich',
-      provider: freeTool?.provider ?? 'waterfall-tier1-free',
-      endpoint: freeTool?.endpoint,
-      costUsd: 0,
-      summary: `Waterfall Tier 1 ($0.00): checked free handle lookup for ${cleanHandle}`,
-      timestamp: new Date().toISOString(),
-    });
-  } catch {
-    traces.push({
-      step: 'discover',
-      channel: 'github',
-      skill: 'linkedin-enrich',
-      costUsd: 0,
-      summary: `Waterfall Tier 1 ($0.00): skipped, escalating to Tier 2 LinkedIn`,
-      timestamp: new Date().toISOString(),
-    });
-  }
-
-  const tier2 = await enrichLeadOnLinkedIn(lead);
+  const tier2 = await enrichLeadOnLinkedIn(lead, identity);
   traces.push(tier2.trace);
-  return { profile: tier2.profile, traces };
+  return { profile: tier2.profile, traces, match: tier2.match, identity };
 }
 
 /**
