@@ -169,7 +169,8 @@ export function buildDemoSignals(keywords: string[], channels: FreeChannel[]): {
 } {
   const primary = keywords[0] || 'ai sandbox';
   const now = new Date().toISOString();
-  const sampleByChannel: Record<FreeChannel, { author: string; title: string; snippet: string; url: string }> = {
+  // Partial: no demo sample for 'jobs' (job-board leads only come from real public boards).
+  const sampleByChannel: Partial<Record<FreeChannel, { author: string; title: string; snippet: string; url: string }>> = {
     reddit: {
       author: 'u/infra_founder',
       title: `Looking for a lighter alternative to E2B for ${primary}`,
@@ -206,6 +207,8 @@ export function buildDemoSignals(keywords: string[], channels: FreeChannel[]): {
   const rawLeads: Array<Omit<SignalLead, 'id' | 'index' | 'intentScore' | 'intentReason' | 'draftReply' | 'draftLinkedInDm' | 'status' | 'createdAt'>> = [];
 
   for (const ch of channels) {
+    const sample = sampleByChannel[ch];
+    if (!sample) continue;
     traces.push({
       step: 'discover',
       channel: ch,
@@ -224,7 +227,7 @@ export function buildDemoSignals(keywords: string[], channels: FreeChannel[]): {
     });
     rawLeads.push({
       source: ch,
-      ...sampleByChannel[ch],
+      ...sample,
     });
   }
 

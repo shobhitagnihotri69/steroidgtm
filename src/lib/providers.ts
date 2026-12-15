@@ -13,6 +13,7 @@
  * on one site is never assumed to be the same person on another (see identity.ts).
  */
 import fs from 'node:fs';
+import { githubImports, jobBoards } from './buyerSources';
 import { cleanHandle, linksFromText, monidFreeProfileLookup, type IdentitySource } from './identity';
 import { pickText, scanFreeSignals } from './monid';
 import { lookupGitHubUser, scanGitHubRepos, scanHackerNews } from './public_signals';
@@ -369,11 +370,21 @@ export const findpeopleFree = (): GtmProvider => ({
   },
 });
 
-export const BUILTIN_PROVIDER_IDS = ['github-public', 'hn-algolia', 'reddit-json', 'monid-free', 'findpeople-free'];
+export const BUILTIN_PROVIDER_IDS = ['github-public', 'hn-algolia', 'reddit-json', 'monid-free', 'findpeople-free', 'github-imports', 'job-boards'];
 
 /** Registry with every built-in $0 adapter, with enable/disable applied from config. */
-export function createDefaultRegistry(config?: Pick<RadarConfig, 'disabledProviders'>): ProviderRegistry {
-  const r = new ProviderRegistry().register(githubPublic()).register(hnAlgolia()).register(redditJson()).register(monidFree()).register(findpeopleFree());
+export function createDefaultRegistry(
+  config?: Pick<RadarConfig, 'disabledProviders'> & Partial<Pick<RadarConfig, 'jobBoards' | 'competitorPackages'>>
+): ProviderRegistry {
+  const r = new ProviderRegistry()
+    .register(githubPublic())
+    .register(hnAlgolia())
+    .register(redditJson())
+    .register(monidFree())
+    .register(findpeopleFree())
+    // Account-level buyer sources: unavailable (skipped) until GITHUB_TOKEN / job boards are configured.
+    .register(githubImports(config))
+    .register(jobBoards(config));
   return config ? r.applyConfig(config) : r;
 }
 

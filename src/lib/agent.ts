@@ -24,6 +24,7 @@ import { researchCompany } from './research';
 import { companySignals } from './signals';
 import { enrichCompany, findEmail } from './waterfall';
 import { findLeadByIndex, getOpenCrmPath, loadState, saveConfig, saveState } from './store';
+import { filterSignals, summarizeDrops } from './intentFilter';
 import type { FreeChannel, MonidTraceStep, PipelineState, RadarConfig, SignalLead } from './types';
 
 function scoreSignal(
@@ -290,7 +291,7 @@ export function formatLeadCard(lead: SignalLead): string {
 }
 
 type RawLead = Omit<SignalLead, 'id' | 'index' | 'intentScore' | 'intentReason' | 'draftReply' | 'draftLinkedInDm' | 'status' | 'createdAt'>;
-const LEAD_SOURCES = new Set<FreeChannel>(['reddit', 'youtube', 'tiktok', 'hackernews', 'github']);
+const LEAD_SOURCES = new Set<FreeChannel>(['reddit', 'youtube', 'tiktok', 'hackernews', 'github', 'jobs']);
 
 /**
  * Runs every enabled $0 signal provider (registry order, disabled ones skipped), de-duplicates by URL.
@@ -331,6 +332,11 @@ async function collectSignals(
     traces.push(...demo.traces);
   }
 
+  // Octolens-style tagging; drops negative authors/terms and (by default) creator self-promo.
+  const filtered = filterSignals(rawLeads, config);
+  rawLeads = filtered.kept;
+  const dropLine = summarizeDrops(filtered.dropped);
+
   const by = (s: string) => run.attempts.filter((a) => a.status === s).map((a) => a.providerId);
   const parts = [
     by('hit').length ? `hit ${by('hit').join('+')}` : '',
@@ -338,7 +344,12 @@ async function collectSignals(
     by('error').length ? `failed ${by('error').join('+')}` : '',
     by('skipped').length ? `skipped ${run.attempts.filter((a) => a.status === 'skipped').map((a) => `${a.providerId} (${a.detail})`).join(', ')}` : '',
   ].filter(Boolean);
-  return { mode, rawLeads, traces, providerLine: `Providers ($0 first): ${parts.join(' · ') || 'none enabled'}` };
+  return {
+    mode,
+    rawLeads,
+    traces,
+    providerLine: `Providers ($0 first): ${parts.join(' · ') || 'none enabled'}${dropLine ? ` · filter: ${dropLine}` : ''}`,
+  };
 }
 
 export async function runRadarScan(overrideQuery?: string): Promise<string> {

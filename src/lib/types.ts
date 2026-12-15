@@ -1,4 +1,15 @@
-export type FreeChannel = 'reddit' | 'youtube' | 'tiktok' | 'hackernews' | 'github';
+/** 'jobs' = public job-board postings (company-level signal, no person behind it). */
+export type FreeChannel = 'reddit' | 'youtube' | 'tiktok' | 'hackernews' | 'github' | 'jobs';
+
+export type IntentTag = 'buy_intent' | 'competitor_mention' | 'bug_report' | 'question' | 'self_promo';
+
+export interface JobBoardRef {
+  provider: 'ashby' | 'greenhouse' | 'lever';
+  /** Board slug, e.g. "acme" for jobs.ashbyhq.com/acme or boards.greenhouse.io/acme. */
+  slug: string;
+  /** Display name; defaults to the slug. */
+  company?: string;
+}
 
 /** How sure we are that a handle maps to a real, identifiable person. Paid lookups and outreach require >= medium. */
 export type Confidence = 'high' | 'medium' | 'low';
@@ -17,6 +28,16 @@ export interface RadarConfig {
   painKeywords?: string[];
   /** Provider ids turned off with "providers disable <id>". */
   disabledProviders?: string[];
+  /** Authors whose signals are always dropped (case-insensitive, leading @ / u/ ignored). */
+  negativeAuthors?: string[];
+  /** Signals whose title/snippet contain any of these phrases are dropped. */
+  negativeTerms?: string[];
+  /** Keep self-promo / creator content instead of dropping it (default false). */
+  keepSelfPromo?: boolean;
+  /** Public Ashby / Greenhouse / Lever boards scanned by the job-boards provider. */
+  jobBoards?: JobBoardRef[];
+  /** Packages searched by github-imports (default: e2b, @e2b/code-interpreter, daytona, modal). */
+  competitorPackages?: string[];
 }
 
 export interface MonidTraceStep {
@@ -40,6 +61,8 @@ export interface SignalLead {
   url: string;
   intentScore: number;
   intentReason: string;
+  /** Octolens-style tag from intentFilter.ts; absent on leads saved before tagging existed. */
+  intentTag?: IntentTag;
   linkedinProfile?: {
     name: string;
     headline: string;

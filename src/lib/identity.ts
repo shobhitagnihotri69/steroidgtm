@@ -219,7 +219,8 @@ function profileUrl(source: IdentitySource, handle: string): string | undefined 
   }
 }
 
-const MONID_PLATFORM_QUERY: Record<IdentitySource, string> = {
+// Partial: 'jobs' leads are companies, not people, so there is no profile lookup for them.
+const MONID_PLATFORM_QUERY: Partial<Record<IdentitySource, string>> = {
   github: 'free github user profile lookup',
   hackernews: 'free hacker news user profile lookup',
   reddit: 'free reddit user profile lookup',
@@ -258,11 +259,13 @@ export async function monidFreeProfileLookup(
   apiKey: string,
   traces: MonidTraceStep[]
 ): Promise<{ row: Record<string, unknown>; provider: string } | null> {
+  const query = MONID_PLATFORM_QUERY[platform];
+  if (!query) return null;
   let items: MonidDiscoverItem[] = [];
   try {
     const disc = await monidPost<{ results?: MonidDiscoverItem[]; tools?: MonidDiscoverItem[] }>(
       '/discover',
-      { query: MONID_PLATFORM_QUERY[platform] },
+      { query },
       apiKey
     );
     items = disc.results ?? disc.tools ?? [];
