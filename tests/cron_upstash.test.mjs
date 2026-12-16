@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const REPO = process.cwd();
 const realFetch = globalThis.fetch;
-const ENV_KEYS = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'STEROIDGTM_REDIS_KEY', 'CRON_SECRET', 'MONID_API_KEY', 'KEIKI_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'VERCEL', 'FINDPEOPLE_API_URL', 'FINDPEOPLE_MOCK_FILE'];
+const ENV_KEYS = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'STEROIDGTM_REDIS_KEY', 'CRON_SECRET', 'MONID_API_KEY', 'KEIKI_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'VERCEL', 'FINDPEOPLE_API_URL', 'FINDPEOPLE_MOCK_FILE'];
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 let tmp, store, cron, statePath;
 

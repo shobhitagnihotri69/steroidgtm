@@ -10,7 +10,8 @@
     "lint": "next lint",
     "test": "node --import tsx --test tests/*.test.mjs",
     "mcp": "node --env-file-if-exists=.env --import tsx src/mcp.ts",
-    "sweep": "node --env-file-if-exists=.env --import tsx scripts/sweep.ts"
+    "sweep": "node --env-file-if-exists=.env --import tsx scripts/sweep.ts",
+    "import-leads": "node --env-file-if-exists=.env --import tsx scripts/import-leads.ts"
   },
   "dependencies": {
     "@onkeiki/channels": "0.1.7",

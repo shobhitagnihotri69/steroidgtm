@@ -92,8 +92,9 @@ interface UpstashConfig {
 
 /** Read at call time so tests and runtime env changes apply. */
 export function getUpstashConfig(): UpstashConfig | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  // Vercel's Upstash integration names these KV_REST_API_*; a manual Upstash setup uses UPSTASH_REDIS_REST_*.
+  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL)?.trim().replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN)?.trim();
   if (!url || !token) return null;
   return { url, token, key: process.env.STEROIDGTM_REDIS_KEY?.trim() || 'steroidgtm:state' };
 }
