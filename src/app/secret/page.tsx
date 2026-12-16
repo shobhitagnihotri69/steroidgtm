@@ -1246,7 +1246,7 @@ function LeadDrawer({ lead, onChanged, onClose, notify }: { lead: Lead; onChange
 }
 
 function LeadsTab({ leads, onChanged, openLead, setOpenLead, notify }: { leads: Lead[] | null; onChanged: () => void; openLead: Lead | null; setOpenLead: (l: Lead | null) => void; notify: Notify }) {
-  const [bulkBudget, setBulkBudget] = useState(0.5);
+  const bulkBudget = 0.5;
   const [bulkBusy, setBulkBusy] = useState(false);
   async function enrichTop() {
     setBulkBusy(true);
@@ -1291,9 +1291,26 @@ function LeadsTab({ leads, onChanged, openLead, setOpenLead, notify }: { leads: 
     );
   }
 
+  const live = leads.filter((l) => l.status !== 'skipped');
+  const presets: Array<{ id: string; label: string; count: number; on: boolean; apply: () => void }> = [
+    { id: 'all', label: 'All leads', count: live.length, on: !verdict && !source && !minScore, apply: () => { setVerdict(''); setSource(''); setMinScore(0); } },
+    { id: 'buyers', label: 'Buyers', count: live.filter((l) => l.verdict === 'buyer').length, on: verdict === 'buyer' && !source && !minScore, apply: () => { setVerdict('buyer'); setSource(''); setMinScore(0); } },
+    { id: 'peak', label: 'Peak 8+', count: live.filter((l) => l.intentScore >= 8).length, on: minScore === 8 && !verdict && !source, apply: () => { setVerdict(''); setSource(''); setMinScore(8); } },
+    { id: 'web', label: 'Competitor customers', count: live.filter((l) => l.source === 'web').length, on: source === 'web', apply: () => { setVerdict(''); setSource('web'); setMinScore(0); } },
+    { id: 'hn', label: 'Hacker News', count: live.filter((l) => l.source === 'hackernews').length, on: source === 'hackernews', apply: () => { setVerdict(''); setSource('hackernews'); setMinScore(0); } },
+  ];
+
   return (
     <div className={openLead ? s.split : s.grid}>
       <div className={s.panel}>
+        <div className={s.presets}>
+          {presets.map((p) => (
+            <button key={p.id} className={`${s.preset} ${p.on ? s.presetOn : ''}`} onClick={p.apply}>
+              <b>{p.count}</b>
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
         <div className={s.panelHead}>
           <h2>
             {rows.length} lead{rows.length === 1 ? '' : 's'}
@@ -1329,8 +1346,7 @@ function LeadsTab({ leads, onChanged, openLead, setOpenLead, notify }: { leads: 
               Export CSV
             </button>
             <span className={s.divider} />
-            <BudgetSelect value={bulkBudget} onChange={setBulkBudget} />
-            <button className={`${s.btn} ${s.small} ${s.primary}`} disabled={bulkBusy} onClick={enrichTop} title="Top 10 leads scoring 6+ without a contact card">
+            <button className={`${s.btn} ${s.small} ${s.primary}`} disabled={bulkBusy} onClick={enrichTop} title="Top 10 leads scoring 6+ without a contact card (paid lookups stop at the shared spend cap)">
               {bulkBusy ? <span className={s.spinner} /> : 'Find contacts'}
             </button>
           </div>
