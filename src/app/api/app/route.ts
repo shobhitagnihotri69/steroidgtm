@@ -7,6 +7,8 @@ import { appAuth } from '../../../lib/appAuth';
 import { usageSnapshot } from '../../../lib/apiCache';
 import { DEFAULT_COMPETITOR_PACKAGES, configuredBoards, parseBoardSpecs, scanJobBoards, searchCompetitorImports } from '../../../lib/buyerSources';
 import { applyContact, enrichTopLeads } from '../../../lib/enrich';
+import { formatIdentityCard, parseHandle, resolveIdentity } from '../../../lib/identity';
+import { createDefaultRegistry } from '../../../lib/providers';
 import { addToInbox, getInbox, listInbox, pruneInbox, recordSweep, sweep, sweepLog } from '../../../lib/inbox';
 import { loadMarket } from '../../../lib/market';
 import { approveItem, markSent, rejectItem, retryItem, tick } from '../../../lib/sequences';
@@ -219,6 +221,15 @@ export async function POST(req: Request): Promise<Response> {
           return lead;
         });
         return result ? json({ ok: true, lead: result }) : json({ ok: false, error: `lead #${index} not found` }, 404);
+      }
+
+      case 'who': {
+        // Free identity card for a GitHub / X / Reddit / HN handle or profile URL. Read-only, $0 sources only.
+        const handle = str(body.handle);
+        if (!handle || handle.length > 200) return json({ ok: false, error: 'handle (GitHub/X/Reddit/HN handle or profile URL) is required' }, 400);
+        const st = await loadStateAsync();
+        const card = await resolveIdentity(parseHandle(handle), { registry: createDefaultRegistry(st.config) });
+        return json({ ok: true, card, text: formatIdentityCard(card) });
       }
 
       case 'find_people': {
