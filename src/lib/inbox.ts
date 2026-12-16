@@ -4,7 +4,7 @@
  * judge later. Items are ranked so judging time goes to the likeliest buyers first.
  */
 import { COMPETITOR_NAMES, SWEEP_PHRASES } from './buyerRubric';
-import { COMPETITOR_PHRASE, FREE_SOURCES, findSignals, seenUrls, type Candidate, type FindSignalsResult, type SignalSource } from './tools';
+import { COMPETITOR_PHRASE, FREE_SOURCES, LAUNCH_THREAD_PHRASE, findSignals, seenUrls, type Candidate, type FindSignalsResult, type SignalSource } from './tools';
 import type { PipelineState } from './types';
 
 export interface InboxItem extends Candidate {
@@ -125,7 +125,13 @@ export function removeFromInbox(state: PipelineState, urls: Iterable<string>): v
 
 export function listInbox(state: PipelineState, opts: { limit?: number; source?: string; minPriority?: number } = {}): InboxItem[] {
   return getInbox(state)
-    .filter((i) => (!opts.source || (opts.source === 'competitors' ? i.phrase === COMPETITOR_PHRASE : i.source === opts.source && i.phrase !== COMPETITOR_PHRASE)) && i.priority >= (opts.minPriority ?? 0))
+    .filter((i) => {
+      if (i.priority < (opts.minPriority ?? 0)) return false;
+      if (!opts.source) return true;
+      if (opts.source === 'competitors') return i.phrase === COMPETITOR_PHRASE;
+      if (opts.source === 'launch_threads') return i.phrase === LAUNCH_THREAD_PHRASE;
+      return i.source === opts.source && i.phrase !== COMPETITOR_PHRASE && i.phrase !== LAUNCH_THREAD_PHRASE;
+    })
     .sort((a, b) => b.priority - a.priority || Date.parse(b.postedAt ?? b.foundAt) - Date.parse(a.postedAt ?? a.foundAt))
     .slice(0, opts.limit ?? 200);
 }
@@ -155,8 +161,8 @@ export async function sweep(
   for (let i = 0; i < phrases.length; i += 12) batches.push(phrases.slice(i, i + 12));
   const results: FindSignalsResult[] = [];
   for (const [i, batch] of batches.entries()) {
-    // The competitor source ignores phrases; run it with the first batch only.
-    const src = i === 0 ? sources : sources.filter((x) => x !== 'competitors');
+    // The competitor and launch-thread sources ignore phrases; run them with the first batch only.
+    const src = i === 0 ? sources : sources.filter((x) => x !== 'competitors' && x !== 'launch_threads');
     results.push(await findSignals(await load(), { phrases: batch, sources: src, days: opts.days ?? 30, limit: opts.limit ?? 8 }));
   }
   const byUrl = new Map<string, Candidate>();

@@ -12,7 +12,7 @@ import s from './console.module.css';
 // ---------------------------------------------------------------------------
 
 type Verdict = 'buyer' | 'evaluator' | 'creator' | 'noise';
-type Source = 'competitors' | 'hackernews' | 'github' | 'reddit' | 'x' | 'linkedin';
+type Source = 'competitors' | 'launch_threads' | 'hackernews' | 'github' | 'reddit' | 'x' | 'linkedin';
 
 interface Lead {
   id: string;
@@ -207,6 +207,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const SOURCE_LABEL: Record<string, string> = {
   competitors: 'Competitor users',
+  launch_threads: 'HN launch threads',
   hackernews: 'Hacker News',
   github: 'GitHub',
   reddit: 'Reddit',
@@ -215,8 +216,9 @@ const SOURCE_LABEL: Record<string, string> = {
   youtube: 'YouTube',
   tiktok: 'TikTok',
   jobs: 'Jobs',
+  web: 'Competitor customers',
 };
-const SHORT_SOURCE: Record<string, string> = { hackernews: 'HN', github: 'GH', reddit: 'Reddit', x: 'X', linkedin: 'in', competitors: 'GH' };
+const SHORT_SOURCE: Record<string, string> = { hackernews: 'HN', github: 'GH', reddit: 'Reddit', x: 'X', linkedin: 'in', competitors: 'GH', launch_threads: 'HN', web: 'Web' };
 const TIER_BASE: Record<number, number> = { 1: 8, 2: 7, 3: 6, 4: 6, 5: 4 };
 const TIER_LABEL: Record<number, string> = {
   1: 'Agent startup shipping code exec',
@@ -226,6 +228,7 @@ const TIER_LABEL: Record<number, string> = {
   5: 'Individual developer',
 };
 const COMPETITOR_PHRASE = 'issue on a competitor repo';
+const LAUNCH_THREAD_PHRASE = 'comment on a sandbox launch thread';
 
 function ago(iso?: string | null): string {
   if (!iso) return '—';
@@ -253,7 +256,7 @@ function rubricScore(tier: number, postedAt?: string): number {
 }
 
 function sourceKey(i: InboxItem): string {
-  return i.phrase === COMPETITOR_PHRASE ? 'competitors' : i.source;
+  return i.phrase === COMPETITOR_PHRASE ? 'competitors' : i.phrase === LAUNCH_THREAD_PHRASE ? 'launch_threads' : i.source;
 }
 
 function isTyping(): boolean {
@@ -756,7 +759,7 @@ function InboxTab({ config, notify, onChanged }: { config: AppConfig | null; not
 
   if (!items) return <Loading />;
 
-  const filters = ['', 'hackernews', 'reddit', 'x', 'github', 'linkedin', 'competitors'].filter((f) => !f || counts[f]);
+  const filters = ['', 'launch_threads', 'hackernews', 'reddit', 'x', 'github', 'linkedin', 'competitors'].filter((f) => !f || counts[f]);
 
   return (
     <div className={s.grid}>

@@ -43,7 +43,8 @@ export const COMPETITOR_REPOS = [
 export const COMPETITOR_NAMES = ['e2b', 'daytona', 'modal', 'docker sandbox', 'sbx', 'vercel sandbox', 'cloudflare sandbox', 'runloop', 'morph', 'northflank', 'microsandbox', 'smolvm', 'firecracker', 'gvisor', 'kata'];
 
 /**
- * Wider phrase bank for the daily sweep: pain, comparison and build-intent wording. 20 phrases x 2 Monid social
+ * Wider phrase bank for the daily sweep: pain, comparison and build-intent wording. 'sandbox pricing', 'claude code vm'
+ * and 'daytona sandbox' produced buyers in HN research on 2026-12-16. 20 phrases x 2 Monid social
  * sources = 40 calls, inside the 48/hour free limit; HN and GitHub are free and unmetered.
  */
 export const SWEEP_PHRASES = [
@@ -52,10 +53,10 @@ export const SWEEP_PHRASES = [
   'e2b vs daytona',
   'modal sandbox alternative',
   'sandbox cold start agent',
-  'agent code execution sandbox',
-  'isolate llm generated code',
+  'sandbox pricing',
+  'claude code vm',
   'microvm for agents',
-  'self-hosted code interpreter',
+  'daytona sandbox',
   'sandbox per user agent',
   'run claude code in sandbox',
 ];
@@ -78,16 +79,31 @@ Morph, Northflank, microsandbox, smolvm.
 - **noise**: off-topic (game/browser/Salesforce/Apple "sandbox"), job posts, job seekers, bots, AI-safety
   commentary with no infrastructure need, competitor staff, launch posts of rival sandboxes.
 
+### Trigger events (a post showing one of these is a buyer, not an evaluator)
+- Hosted credits or tier limits run out (free credit used up, concurrency caps, features gated to a higher tier).
+- The provider forces sleep, shutdown or a breaking version (auto-sleep kills long-lived connections or cron jobs).
+- The bill grows for idle or long-running agents, or for one sandbox per customer.
+- A security scare: an agent read secrets or ~/.ssh, a container escape, "I got hacked".
+- Data or code must stay in their own AWS/GCP account or cluster (customer demand, compliance).
+- Outgrew a hand-rolled setup: Docker, bubblewrap, gVisor, Podman, libvirt or a VPS with tmux.
+
+### Where buyers post
+Comment threads under Hacker News launches of sandbox / microVM / agent-cloud products (people reply with their own
+setup and its limits), "Ask HN" agent-setup threads, and posts naming E2B / Daytona / Sprites / Docker Sandboxes
+with a complaint. Framework issues asking for sandbox backends are evaluators (integration route), not buyers.
+
 ### Tiers (buyers and evaluators only)
-1. Agent-product startup (2-50 people) shipping code execution to users, often already paying E2B/Daytona/Modal.
+1. Agent-product startup (2-50 people) shipping code execution to users, often already paying E2B/Daytona/Modal;
+   includes one sandbox per customer or tenant, and running user-submitted untrusted code on AWS.
 2. Regulated or self-host-mandated team: data cannot leave their VPC/cluster (fintech, health, enterprise AI).
 3. Framework/harness maintainer that needs a default local sandbox backend (distribution, not revenue).
 4. RL-environment / eval / benchmark builder needing many parallel sandboxes.
-5. Individual developer sandboxing a coding agent locally (low revenue).
+5. Individual developer sandboxing a coding agent locally, e.g. several Claude Code/Codex agents that outgrew
+   Docker or bubblewrap (low revenue, but loud on HN and X).
 
 ### Score 0-10
 Start at the tier: tier 1 = 8, tier 2 = 7, tier 3 = 6, tier 4 = 6, tier 5 = 4. Then:
-+1 posted in the last 7 days. +1 names a competitor they use today. +1 a company or role (founder, eng lead) is
++1 posted in the last 7 days. +1 shows a trigger event above. +1 names a competitor they use today. +1 a company or role (founder, eng lead) is
 visible. -2 older than 30 days. creator and noise always score 0.
 
 ### Rules

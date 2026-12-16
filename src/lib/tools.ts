@@ -24,13 +24,15 @@ import type { IntentTag, PipelineState, SignalLead } from './types';
 
 export { RUBRIC_MD, DEFAULT_BUYER_PHRASES };
 
-export type SignalSource = 'competitors' | 'hackernews' | 'github' | 'reddit' | 'x' | 'linkedin';
-export const ALL_SOURCES: SignalSource[] = ['competitors', 'hackernews', 'github', 'reddit', 'x', 'linkedin'];
-export const FREE_SOURCES: SignalSource[] = ['competitors', 'hackernews', 'github', 'reddit', 'x'];
+export type SignalSource = 'competitors' | 'launch_threads' | 'hackernews' | 'github' | 'reddit' | 'x' | 'linkedin';
+export const ALL_SOURCES: SignalSource[] = ['competitors', 'launch_threads', 'hackernews', 'github', 'reddit', 'x', 'linkedin'];
+export const FREE_SOURCES: SignalSource[] = ['competitors', 'launch_threads', 'hackernews', 'github', 'reddit', 'x'];
 
 export const LINKEDIN_POSTS_USD = 0.00188;
 /** Label used as the "phrase" for competitor-repo candidates. */
 export const COMPETITOR_PHRASE = 'issue on a competitor repo';
+/** Phrase recorded on comments pulled from sandbox launch threads on HN (the source ignores phrases). */
+export const LAUNCH_THREAD_PHRASE = 'comment on a sandbox launch thread';
 const TIMEOUT_MS = 20_000;
 
 export interface Candidate {
@@ -166,7 +168,7 @@ type Raw = Omit<Candidate, 'hint' | 'hintEvidence' | 'phrase'>;
 
 export async function searchHackerNews(phrase: string, days: number, limit: number): Promise<Raw[]> {
   const since = Math.floor(Date.now() / 1000) - days * 86_400;
-  const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(phrase)}&tags=(story,comment)&numericFilters=created_at_i>${since}&hitsPerPage=${limit}`;
+  const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(phrase)}&tags=(story,comment)&typoTolerance=false&numericFilters=created_at_i>${since}&hitsPerPage=${limit}`;
   const body = o(await getJson(url));
   return (Array.isArray(body.hits) ? body.hits : []).map((h) => {
     const x = o(h);
@@ -259,6 +261,64 @@ export async function searchCompetitorIssues(_phrase: string, days: number, _lim
   });
 }
 
+/**
+ * Comments under Hacker News launch threads for sandboxes / microVMs / agent infra (Launch HN, Show HN, product
+ * posts with 10+ comments in the last 14 days). On 2026-12-16 every buyer-grade BoxLite lead found by research came
+ * from these threads: people reply to a competitor's launch with their own setup, its limits and what they pay.
+ * The launch author (competitor staff) is skipped. Free: HN Algolia needs no key.
+ */
+const THREAD_STORY_QUERIES = ['sandbox', 'sandboxes', 'microvm', 'firecracker', 'agent infrastructure', 'cloud for agents'];
+const THREAD_TITLE_RE = /\b(sandbox(es)?|micro-?vms?|vms?|firecracker|agents?|isolat(e|ion)|computers? for)\b/i;
+const THREAD_TOPIC_RE = /\b(sandbox(es|ing)?|micro-?vms?|firecracker|gvisor|bubblewrap|kata|e2b|daytona|modal|sprites|fly machines|docker|untrusted|self[- ]?host(ed|ing)?|claude code|codex|vps|ec2|kvm|libvirt|isolat(e|ed|ion)|cold start|pricing|per[- ](customer|tenant|user))\b/i;
+
+export async function searchLaunchThreads(_phrase: string, days: number, limit: number): Promise<Raw[]> {
+  const since = Math.floor(Date.now() / 1000) - Math.min(days, 14) * 86_400;
+  const stories = new Map<string, Record<string, unknown>>();
+  for (const q of THREAD_STORY_QUERIES) {
+    const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(q)}&tags=story&typoTolerance=false&numericFilters=created_at_i>${since},num_comments>10&hitsPerPage=20`;
+    const body = o(await getJson(url));
+    for (const h of Array.isArray(body.hits) ? body.hits : []) {
+      const x = o(h);
+      const id = s(x.objectID);
+      if (id && !stories.has(id) && THREAD_TITLE_RE.test(s(x.title))) stories.set(id, x);
+    }
+  }
+  const top = [...stories.values()].sort((a, b) => (n(b.num_comments) ?? 0) - (n(a.num_comments) ?? 0)).slice(0, Math.max(3, Math.min(limit, 8)));
+  const out: Raw[] = [];
+  for (const story of top) {
+    const item = o(await getJson(`https://hn.algolia.com/api/v1/items/${s(story.objectID)}`));
+    const launcher = s(item.author);
+    const title = s(item.title) || s(story.title);
+    const flat: Record<string, unknown>[] = [];
+    const walk = (node: Record<string, unknown>) => {
+      for (const c of Array.isArray(node.children) ? node.children : []) {
+        const child = o(c);
+        flat.push(child);
+        walk(child);
+      }
+    };
+    walk(item);
+    let kept = 0;
+    for (const c of flat) {
+      const author = s(c.author);
+      const text = stripHtml(s(c.text));
+      if (!author || author === launcher || !text || !THREAD_TOPIC_RE.test(text)) continue;
+      out.push({
+        source: 'hackernews' as const,
+        url: `https://news.ycombinator.com/item?id=${s(c.id)}`,
+        author,
+        title: `Comment on: ${title}`,
+        text: text.slice(0, 1200),
+        postedAt: s(c.created_at) || undefined,
+        context: `${title} (launch thread)`,
+        comments: Array.isArray(c.children) ? c.children.length : 0,
+      });
+      if (++kept >= 40) break;
+    }
+  }
+  return out;
+}
+
 const authorOf = (v: unknown): string => {
   const a = o(v);
   return s(a.handle) || s(a.username) || s(a.name) || s(a.displayName) || s(v);
@@ -322,13 +382,14 @@ export async function searchLinkedInPosts(phrase: string, days: number, limit: n
 
 const SEARCHERS: Record<SignalSource, (p: string, d: number, l: number) => Promise<Raw[]>> = {
   competitors: searchCompetitorIssues,
+  launch_threads: searchLaunchThreads,
   hackernews: searchHackerNews,
   github: searchGitHubIssues,
   reddit: searchReddit,
   x: searchX,
   linkedin: searchLinkedInPosts,
 };
-const COST: Record<SignalSource, number> = { competitors: 0, hackernews: 0, github: 0, reddit: 0, x: 0, linkedin: LINKEDIN_POSTS_USD };
+const COST: Record<SignalSource, number> = { competitors: 0, launch_threads: 0, hackernews: 0, github: 0, reddit: 0, x: 0, linkedin: LINKEDIN_POSTS_USD };
 const NEEDS_MONID = new Set<SignalSource>(['reddit', 'x', 'linkedin']);
 /** Monid free social tools share one 50/hour, 200/day pool. */
 const SOCIAL_QUOTA = new Set<SignalSource>(['reddit', 'x']);
@@ -337,7 +398,7 @@ const SOCIAL_QUOTA = new Set<SignalSource>(['reddit', 'x']);
  * Parallel calls per source. LinkedIn stays at 1 so the max_usd budget is exact. GitHub search allows
  * 10/min unauthenticated (30/min with GITHUB_TOKEN), enforced by the window gate in findSignals.
  */
-const CONCURRENCY: Record<SignalSource, number> = { competitors: 1, hackernews: 4, github: 3, reddit: 2, x: 3, linkedin: 1 };
+const CONCURRENCY: Record<SignalSource, number> = { competitors: 1, launch_threads: 1, hackernews: 4, github: 3, reddit: 2, x: 3, linkedin: 1 };
 
 /** Allows at most `max` starts per `windowMs`; callers wait for a free slot. */
 export class RateGate {
@@ -454,7 +515,8 @@ export async function findSignals(state: PipelineState, input: FindSignalsInput 
 
   // Sources run in parallel; each source runs its phrases with its own concurrency limit.
   // The competitor-repo source ignores phrases: one run covers every repo.
-  const phrasesFor = (source: SignalSource) => (source === 'competitors' ? [COMPETITOR_PHRASE] : phrases);
+  const phrasesFor = (source: SignalSource) =>
+    source === 'competitors' ? [COMPETITOR_PHRASE] : source === 'launch_threads' ? [LAUNCH_THREAD_PHRASE] : phrases;
   const perSource = await Promise.all(sources.map((source) => mapLimit(phrasesFor(source), CONCURRENCY[source], (phrase) => runOne(source, phrase))));
 
   // Filtering happens after the cache, so a cached result still respects new leads, seen URLs and negatives.
@@ -567,7 +629,8 @@ export interface SaveResult {
   errors: string[];
 }
 
-const LEAD_SOURCES = new Set(['reddit', 'youtube', 'tiktok', 'hackernews', 'github', 'jobs', 'x', 'linkedin']);
+/** 'web' = an account found on a public page (e.g. a competitor's customer case study), not a post. */
+const LEAD_SOURCES = new Set(['reddit', 'youtube', 'tiktok', 'hackernews', 'github', 'jobs', 'x', 'linkedin', 'web']);
 
 /**
  * Stores the AI's verdicts. buyer/evaluator become (or update) leads keyed by URL, keeping status, contact and

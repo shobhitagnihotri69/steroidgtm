@@ -389,3 +389,44 @@ test('mapLimit keeps order and never exceeds the limit; RateGate waits once the 
   assert.equal(waits.length, 1);
   assert.ok(waits[0] > 59_000, 'third call waits for the window');
 });
+
+test('launch_threads: pulls on-topic comments from HN sandbox launch threads, skips the launcher and off-topic replies', async () => {
+  const now = new Date().toISOString();
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    const u = String(url);
+    if (u.includes('/api/v1/search?')) {
+      assert.match(u, /typoTolerance=false/);
+      assert.match(u, /num_comments>10/);
+      return { ok: true, json: async () => ({ hits: [{ objectID: '900', title: 'Launch HN: Acme (YC X27) – Sandboxes for AI agents', num_comments: 42 }, { objectID: '901', title: 'Show HN: My recipe app', num_comments: 50 }] }) };
+    }
+    if (u.endsWith('/api/v1/items/900')) {
+      return { ok: true, json: async () => ({ id: 900, author: 'acme_founder', title: 'Launch HN: Acme (YC X27) – Sandboxes for AI agents', children: [
+        { id: 1, author: 'acme_founder', text: 'Thanks! Our sandbox boots in 90ms.', created_at: now, children: [] },
+        { id: 2, author: 'buyer1', text: 'We run one Daytona sandbox per customer and the bill for idle agents keeps growing.', created_at: now, children: [
+          { id: 3, author: 'buyer2', text: 'Same here, we self-host Firecracker on EC2 because of data residency.', created_at: now, children: [] },
+        ] },
+        { id: 4, author: 'chatty', text: 'Congrats on the launch!', created_at: now, children: [] },
+      ] }) };
+    }
+    throw new Error(`unexpected url ${u}`);
+  };
+  const out = await tools.searchLaunchThreads('', 7, 5);
+  assert.deepEqual(out.map((r) => r.author), ['buyer1', 'buyer2']);
+  assert.equal(out[0].url, 'https://news.ycombinator.com/item?id=2');
+  assert.equal(out[0].source, 'hackernews');
+  assert.match(out[0].context, /launch thread/);
+  assert.ok(!calls.some((c) => c.endsWith('/items/901')), 'off-topic story titles are not opened');
+  assert.ok(tools.FREE_SOURCES.includes('launch_threads'));
+});
+
+test('hackernews search disables typo tolerance (e2b must not match B2B)', async () => {
+  let seen = '';
+  globalThis.fetch = async (url) => {
+    seen = String(url);
+    return { ok: true, json: async () => ({ hits: [] }) };
+  };
+  await tools.searchHackerNews('e2b sandbox', 7, 5);
+  assert.match(seen, /typoTolerance=false/);
+});

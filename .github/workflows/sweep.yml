@@ -1,0 +1,22 @@
+# 24/7 lead collection: every hour GitHub Actions calls the live app's /api/sweep, which runs every free source
+# (HN launch threads, HN, GitHub, competitor repos, Reddit + X via Monid free) and ranks new candidates into the inbox
+# at /secret. Repeat calls within 3 h hit the cache (no cost); Monid's free quota is enforced in the app.
+# Claude judges the inbox separately and saves verdicts through /api/app.
+name: sweep
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch: {}
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call /api/sweep
+        env:
+          APP_URL: ${{ secrets.STEROIDGTM_URL || 'https://steroidgtm.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          auth=()
+          if [ -n "$CRON_SECRET" ]; then auth=(-H "Authorization: Bearer $CRON_SECRET"); fi
+          curl -fsS --max-time 150 "${auth[@]}" "${APP_URL%/}/api/sweep" | tee sweep.json

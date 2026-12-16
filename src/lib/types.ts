@@ -1,5 +1,5 @@
 /** 'jobs' = public job-board postings (company-level signal, no person behind it). */
-export type FreeChannel = 'reddit' | 'youtube' | 'tiktok' | 'hackernews' | 'github' | 'jobs';
+export type FreeChannel = 'reddit' | 'youtube' | 'tiktok' | 'hackernews' | 'github' | 'jobs' | 'web';
 
 export type IntentTag = 'buy_intent' | 'competitor_mention' | 'bug_report' | 'question' | 'self_promo';
 

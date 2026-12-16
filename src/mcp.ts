@@ -112,14 +112,14 @@ const LEAD_TOOLS: ToolDef[] = [
   {
     name: 'find_signals',
     description:
-      `Search for recent posts where people describe a sandbox need. Sources: ${ALL_SOURCES.join(', ')}. hackernews, github, reddit and x are free; ` +
+      `Search for recent posts where people describe a sandbox need. Sources: ${ALL_SOURCES.join(', ')}. hackernews, launch_threads (comments under HN sandbox launch threads, the best buyer source), github, reddit and x are free; ` +
       `linkedin costs $${LINKEDIN_POSTS_USD} per phrase and runs only when max_usd covers it. Returns unjudged candidates (already-saved URLs and negative authors are skipped). ` +
       'Judge every candidate with buyer_rubric, then call save_leads with all verdicts.',
     inputSchema: {
       type: 'object',
       properties: {
         phrases: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Problem phrases in buyer words, e.g. "e2b alternative", "run untrusted code". Defaults to the rubric list.' },
-        sources: { type: 'array', items: { type: 'string', enum: ALL_SOURCES }, description: 'Defaults to the free ones: hackernews, github, reddit, x.' },
+        sources: { type: 'array', items: { type: 'string', enum: ALL_SOURCES }, description: 'Defaults to the free ones: launch_threads, hackernews, github, reddit, x.' },
         days: { type: 'integer', minimum: 1, maximum: 365, default: 30, description: 'Only posts from the last N days.' },
         limit: { type: 'integer', minimum: 1, maximum: 10, default: 5, description: 'Results per phrase per source.' },
         max_usd: { type: 'number', minimum: 0, default: 0, description: 'Spending cap for paid sources in this call. 0 = free only.' },

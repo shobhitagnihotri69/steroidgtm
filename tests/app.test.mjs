@@ -8,18 +8,18 @@ const state = (status) => ({ config: {}, leads: [], traces: [], accessRequests: 
 const req = (headers = {}) => new Request('http://h/api/app', { headers });
 
 test('appAuth: local dev with no secret is open, public with no secret is closed', () => {
-  assert.equal(appAuth(req(), state(), { isPublic: false, secret: '' }).ok, true);
-  assert.equal(appAuth(req(), state(), { isPublic: true, secret: '' }).ok, false);
+  assert.equal(appAuth(req(), state(), { isPublic: false, secret: '', open: false }).ok, true);
+  assert.equal(appAuth(req(), state(), { isPublic: true, secret: '', open: false }).ok, false);
 });
 
 test('appAuth: with a secret, only an approved session cookie passes', () => {
   const secret = 's3cret-value-long-enough';
   const cookie = `${ACCESS_COOKIE}=${signAccessToken('a@x.com', secret)}`;
-  assert.equal(appAuth(req(), state('approved'), { isPublic: false, secret }).ok, false, 'no cookie, even locally');
-  assert.equal(appAuth(req({ cookie }), state('approved'), { secret }).ok, true);
-  assert.equal(appAuth(req({ cookie }), state('pending'), { secret }).ok, false);
-  assert.equal(appAuth(req({ cookie }), state('revoked'), { secret }).ok, false);
-  assert.equal(appAuth(req({ cookie: `${ACCESS_COOKIE}=forged.token` }), state('approved'), { secret }).ok, false);
+  assert.equal(appAuth(req(), state('approved'), { isPublic: false, secret, open: false }).ok, false, 'no cookie, even locally');
+  assert.equal(appAuth(req({ cookie }), state('approved'), { secret, open: false }).ok, true);
+  assert.equal(appAuth(req({ cookie }), state('pending'), { secret, open: false }).ok, false);
+  assert.equal(appAuth(req({ cookie }), state('revoked'), { secret, open: false }).ok, false);
+  assert.equal(appAuth(req({ cookie: `${ACCESS_COOKIE}=forged.token` }), state('approved'), { secret, open: false }).ok, false);
 });
 
 test('appAuth: ADMIN_SECRET bearer passes', () => {
@@ -27,9 +27,23 @@ test('appAuth: ADMIN_SECRET bearer passes', () => {
   process.env.ADMIN_SECRET = 'admin-secret-xyz';
   try {
     assert.equal(appAuth(req({ authorization: 'Bearer admin-secret-xyz' }), state(), { isPublic: true, secret: 'other' }).ok, true);
-    assert.equal(appAuth(req({ authorization: 'Bearer wrong' }), state(), { isPublic: true, secret: 'other' }).ok, false);
+    assert.equal(appAuth(req({ authorization: 'Bearer wrong' }), state(), { isPublic: true, secret: 'other', open: false }).ok, false);
   } finally {
     if (prev === undefined) delete process.env.ADMIN_SECRET; else process.env.ADMIN_SECRET = prev;
+  }
+});
+
+test('appAuth: open mode (default unless APP_AUTH=on) lets everyone in', () => {
+  const prev = process.env.APP_AUTH;
+  try {
+    delete process.env.APP_AUTH;
+    const a = appAuth(req(), state(), { isPublic: true, secret: 's3cret-value-long-enough' });
+    assert.equal(a.ok, true);
+    assert.equal(a.mode, 'open');
+    process.env.APP_AUTH = 'on';
+    assert.equal(appAuth(req(), state(), { isPublic: true, secret: 's3cret-value-long-enough' }).ok, false);
+  } finally {
+    if (prev === undefined) delete process.env.APP_AUTH; else process.env.APP_AUTH = prev;
   }
 });
 

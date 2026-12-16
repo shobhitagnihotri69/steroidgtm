@@ -64,11 +64,11 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()) : undefined);
 
-async function authed(req: Request): Promise<{ state: PipelineState; denied?: Response }> {
+async function authed(req: Request): Promise<{ state: PipelineState; denied?: Response; open?: boolean }> {
   const state = await loadStateAsync();
   const a = appAuth(req, state);
   if (!a.ok) return { state, denied: json({ ok: false, error: 'unauthorized', signedInAs: a.email }, 401) };
-  return { state };
+  return { state, open: a.mode === 'open' };
 }
 
 function overview(state: PipelineState) {
@@ -153,9 +153,14 @@ export async function POST(req: Request): Promise<Response> {
     return json({ ok: false, error: 'invalid JSON' }, 400);
   }
   try {
-    const { denied } = await authed(req);
+    const { denied, open, state: authState } = await authed(req);
     if (denied) return denied;
     const action = str(body.action);
+    // Open mode (no login): paid Monid calls are allowed only until total spend reaches PAID_SPEND_CAP_USD
+    // (default $5), so a shared link can't drain the wallet. Logged-in/admin sessions keep the request's own cap.
+    const spendCap = Math.max(0, Number(process.env.PAID_SPEND_CAP_USD ?? 5) || 0);
+    const leftUsd = Math.max(0, spendCap - (authState.totalSpentUsd ?? 0));
+    const paidCap = (v: number) => (open ? Math.min(v, leftUsd) : v);
 
     switch (action) {
       case 'find_signals': {
@@ -164,7 +169,7 @@ export async function POST(req: Request): Promise<Response> {
           sources: strs(body.sources) as SignalSource[] | undefined,
           days: num(body.days),
           limit: num(body.limit),
-          maxUsd: num(body.maxUsd),
+          maxUsd: paidCap(num(body.maxUsd) ?? 0),
         });
         // Results go to the inbox (ranked) so nothing found is lost on refresh.
         const { result: added } = await withPersistentState(async () => {
@@ -263,7 +268,7 @@ export async function POST(req: Request): Promise<Response> {
       case 'enrich': {
         // One lead (index) or the top judged leads without contacts. Cheapest provider first, within maxUsd (default $0.50).
         const index = num(body.index);
-        const maxUsd = Math.min(1, Math.max(0, num(body.maxUsd) ?? 0.5));
+        const maxUsd = paidCap(Math.min(1, Math.max(0, num(body.maxUsd) ?? 0.5)));
         const results = await enrichTopLeads(await loadStateAsync(), { indexes: index ? [index] : undefined, limit: num(body.limit), minScore: num(body.minScore), maxUsd });
         const spent = results.reduce((a, r) => a + r.card.costUsd, 0);
         await withPersistentState(async () => {
