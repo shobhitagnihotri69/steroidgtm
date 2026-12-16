@@ -14,9 +14,9 @@ import { FREE_SOURCES, type SignalSource } from '../../../lib/tools';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 120;
+export const maxDuration = 60;
 
-const BUDGET_MS = 100_000;
+const BUDGET_MS = 40_000; // Vercel Hobby stops functions at 60 s; leave room to save
 
 async function handle(req: Request): Promise<Response> {
   if (!isCronAuthorized(req)) {
