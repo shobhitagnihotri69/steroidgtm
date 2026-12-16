@@ -101,11 +101,20 @@ export function getUpstashConfig(): UpstashConfig | null {
 
 /** Runs one Redis command via Upstash's REST API: POST <url> with a JSON command array. */
 async function upstash(cfg: UpstashConfig, command: string[]): Promise<unknown> {
+  try {
+    return await upstashOnce(cfg, command);
+  } catch {
+    // one retry: a large state over a slow link sometimes arrives cut off
+    return upstashOnce(cfg, command);
+  }
+}
+
+async function upstashOnce(cfg: UpstashConfig, command: string[]): Promise<unknown> {
   const res = await fetch(cfg.url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(command),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(20_000),
   });
   const body = (await res.json().catch(() => null)) as { result?: unknown; error?: string } | null;
   if (!res.ok || !body || body.error) {
