@@ -250,9 +250,9 @@ export async function POST(req: Request): Promise<Response> {
       }
 
       case 'enrich': {
-        // One lead (index) or the top judged leads without contacts. Paid steps only inside maxUsd.
+        // One lead (index) or the top judged leads without contacts. Cheapest provider first, within maxUsd (default $0.50).
         const index = num(body.index);
-        const maxUsd = Math.min(1, Math.max(0, num(body.maxUsd) ?? 0));
+        const maxUsd = Math.min(1, Math.max(0, num(body.maxUsd) ?? 0.5));
         const results = await enrichTopLeads(await loadStateAsync(), { indexes: index ? [index] : undefined, limit: num(body.limit), minScore: num(body.minScore), maxUsd });
         const spent = results.reduce((a, r) => a + r.card.costUsd, 0);
         await withPersistentState(async () => {

@@ -45,6 +45,8 @@ interface ContactCard {
   x?: { url: string; handle: string; bio?: string; followers?: number };
   linkedin?: { url: string; match: 'self-linked' | 'name-matched' | 'none'; headline?: string };
   email?: { address: string; verified: boolean; via: string };
+  companySize?: number;
+  title?: string;
   website?: string;
   github?: string;
   replyOn: string;
@@ -277,16 +279,17 @@ function downloadCsv(name: string, rows: Array<Record<string, unknown>>) {
 }
 
 const BUDGETS = [
-  { usd: 0, label: 'Free only' },
   { usd: 0.05, label: 'Up to $0.05' },
   { usd: 0.1, label: 'Up to $0.10' },
   { usd: 0.25, label: 'Up to $0.25' },
   { usd: 0.5, label: 'Up to $0.50' },
+  { usd: 1, label: 'Up to $1.00' },
+  { usd: 0, label: 'Free sources only' },
 ];
 
 function BudgetSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (
-    <select className={s.select} value={value} onChange={(e) => onChange(Number(e.target.value))} title="Most a lookup may spend. Hunter emails cost $0.0245 and are charged only when found.">
+    <select className={s.select} value={value} onChange={(e) => onChange(Number(e.target.value))} title="Most this lookup may spend. Cheapest provider first: Hunter $0.0245 and Apollo $0.026, charged only on a hit.">
       {BUDGETS.map((b) => (
         <option key={b.usd} value={b.usd}>
           {b.label}
@@ -985,13 +988,13 @@ function ContactSection({ lead, onChanged, notify }: { lead: Lead; onChanged: ()
       </div>
 
       {!c ? (
-        <div className={s.faint}>Finds their name, company, X, LinkedIn and work email. Free sources first; paid lookups only within the cap.</div>
+        <div className={s.faint}>Finds their name, company, X, LinkedIn and work email. Cheapest provider first (Hunter, Apollo, …), charged only on a hit, within the cap.</div>
       ) : (
         <div className={s.contact}>
           <div className={s.contactWho}>
             <div>
               <div className={s.strong}>{c.name ?? lead.author}</div>
-              <div className={s.sub}>{[c.linkedin?.headline, c.company].filter(Boolean).join(' · ') || 'company unknown'}</div>
+              <div className={s.sub}>{[c.title ?? c.linkedin?.headline, c.company, c.companySize ? `${fmt(c.companySize)} employees` : ''].filter(Boolean).join(' · ') || 'company unknown'}</div>
             </div>
             <span className={`${s.chip} ${c.confidence === 'high' ? s.buyer : c.confidence === 'medium' ? s.evaluator : ''}`} title={c.reasons.join('; ')}>
               identity {c.confidence}
@@ -1240,7 +1243,7 @@ function LeadDrawer({ lead, onChanged, onClose, notify }: { lead: Lead; onChange
 }
 
 function LeadsTab({ leads, onChanged, openLead, setOpenLead, notify }: { leads: Lead[] | null; onChanged: () => void; openLead: Lead | null; setOpenLead: (l: Lead | null) => void; notify: Notify }) {
-  const [bulkBudget, setBulkBudget] = useState(0.25);
+  const [bulkBudget, setBulkBudget] = useState(0.5);
   const [bulkBusy, setBulkBusy] = useState(false);
   async function enrichTop() {
     setBulkBusy(true);
@@ -1281,7 +1284,7 @@ function LeadsTab({ leads, onChanged, openLead, setOpenLead, notify }: { leads: 
   function exportCsv() {
     downloadCsv(
       `boxlite-leads-${new Date().toISOString().slice(0, 10)}.csv`,
-      rows.map((l) => ({ index: l.index, score: l.intentScore, verdict: l.verdict ?? '', tier: l.tier ?? '', source: l.source, author: l.author, title: l.title, reason: l.intentReason, url: l.url, posted: (l.postedAt ?? '').slice(0, 10), status: l.status, name: l.contactCard?.name ?? '', company: l.contactCard?.company ?? '', email: l.contactCard?.email?.address ?? l.contact?.email ?? '', email_verified: l.contactCard?.email?.verified ?? '', linkedin: l.contactCard?.linkedin?.url ?? l.contact?.linkedin ?? '', x: l.contactCard?.x?.url ?? l.contact?.x ?? '', best_channel: l.contactCard?.best ?? '', notes: l.notes ?? '' }))
+      rows.map((l) => ({ index: l.index, score: l.intentScore, verdict: l.verdict ?? '', tier: l.tier ?? '', source: l.source, author: l.author, title: l.title, reason: l.intentReason, url: l.url, posted: (l.postedAt ?? '').slice(0, 10), status: l.status, name: l.contactCard?.name ?? '', company: l.contactCard?.company ?? '', company_size: l.contactCard?.companySize ?? '', job_title: l.contactCard?.title ?? '', email: l.contactCard?.email?.address ?? l.contact?.email ?? '', email_verified: l.contactCard?.email?.verified ?? '', linkedin: l.contactCard?.linkedin?.url ?? l.contact?.linkedin ?? '', x: l.contactCard?.x?.url ?? l.contact?.x ?? '', best_channel: l.contactCard?.best ?? '', notes: l.notes ?? '' }))
     );
   }
 
@@ -1353,7 +1356,8 @@ function LeadsTab({ leads, onChanged, openLead, setOpenLead, notify }: { leads: 
                       <div className={s.strong}>{l.title}</div>
                       <div className={s.clamp}>
                         <span className={s.src}>{SHORT_SOURCE[l.source] ?? l.source}</span> {l.contactCard?.name ?? l.author}
-                        {l.contactCard?.company ? ` · ${l.contactCard.company}` : ''} — {l.intentReason}
+                        {l.contactCard?.company ? ` · ${l.contactCard.company}` : ''}
+                        {l.contactCard?.companySize ? ` (${fmt(l.contactCard.companySize)} ppl)` : ''} — {l.intentReason}
                       </div>
                       <ContactIcons lead={l} />
                     </td>

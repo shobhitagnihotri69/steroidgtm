@@ -19,16 +19,16 @@ Connect the MCP server first: see [docs/connect.md](docs/connect.md).
    again). Set `judged_by` to your model name. Repeat get_inbox -> judge -> save_leads.
 5. `list_leads`: show the user a table (score, verdict/tier, who, date, why, link).
 6. To reach a lead: `enrich_leads` (lead numbers, or the top leads without contacts) returns name, company, X,
-   LinkedIn, work email, website and the post to reply on. Free first; paid only inside `max_usd`, which stays 0
-   unless the user sets it (Hunter email $0.0245 only when found, Apify LinkedIn $0.008/result, anyapi email
-   $0.012). Emails from GitHub are never used. `find_people` finds other people at a company. Outreach is
-   written or approved by the user; nothing is sent automatically.
+   company size, LinkedIn, work email, website and the post to reply on. Cheapest provider first, default cap
+   `max_usd` $0.50 per call (Hunter email $0.0245 and Apollo match $0.026, both billed only on a hit; Apify
+   LinkedIn $0.008/result; anyapi email $0.012). Rank who to contact by buying power: company size.
+   Emails from GitHub are never used. `find_people` finds other people at a company. Outreach is written or approved by the user; nothing is sent automatically.
 
 The web console (`/secret`) shows the same inbox and leads; `npm run sweep` runs a sweep from cron.
 
 ## Budget and limits
 
-- Default is $0. Paid calls happen only inside `max_usd` on that one call.
+- Searches default to $0. Contact enrichment defaults to a $0.50 cap per call, cheapest provider first. Paid calls never exceed `max_usd`.
 - Monid free tier (provider sft): 50/hour and 200/day shared by its social tools; 30/day per people endpoint.
   The server counts its own calls and stops just short of these limits, saying when they free up.
 - Results are cached in `data/api-cache.json`, shared by every AI on this machine: searches for 3 h, paid

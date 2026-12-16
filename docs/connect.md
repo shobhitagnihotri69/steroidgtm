@@ -98,7 +98,8 @@ Sandbox Radar `data.json` (cached 6 h), or `RADAR_DATA_FILE` to a path.
 
 Leads tab → open a lead → **Find contact**, or **Find contacts** for the top 10. MCP: `enrich_leads`.
 Order: the person's own public profiles and published links ($0) → Monid free LinkedIn/email (often in outage) →
-Hunter email by name + company ($0.0245, only when found; often also returns LinkedIn) → Apify LinkedIn search by
-exact name ($0.008/result, max 3, accepted only on a name + company match) → anyapi email from LinkedIn ($0.012,
-not billed on a miss) → outbound.dev ($0.02, only when found). Prices measured 2026-12-15; results cached 30 days so
+Hunter email by name + company ($0.0245, only when found; often also returns LinkedIn) → Apollo match ($0.026, only
+on a match; email, LinkedIn, title, company size) → Apify LinkedIn search by
+exact name ($0.008/result, max 3, accepted only on a name + company match) → anyapi email from LinkedIn ($0.012 per call,
+billed even on a miss) → outbound.dev ($0.02, only when found). Prices measured 2026-12-15; results cached 30 days so
 nothing is paid twice. GitHub emails are never used (GitHub Acceptable Use Policies).

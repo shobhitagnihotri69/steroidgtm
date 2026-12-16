@@ -13,7 +13,7 @@ const calls = [];
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** Fake internet: GitHub user profile, Monid /run by provider. Everything else 404. */
-function fakeNet({ hunter, apify, sftDown = true } = {}) {
+function fakeNet({ hunter, apify, apollo, sftDown = true } = {}) {
   return async (url, init) => {
     const u = String(url);
     if (u.includes('api.github.com/users/')) {
@@ -26,6 +26,7 @@ function fakeNet({ hunter, apify, sftDown = true } = {}) {
       if (b.provider === 'sft') return sftDown ? json({ error: 'upstream' }, 502) : json({ output: {} });
       if (b.provider === 'hunterio') return json({ output: hunter ?? { data: { email: null } } });
       if (b.provider === 'apify') return json({ output: apify ?? [] });
+      if (b.provider === 'apollo') return json({ output: apollo ?? { person: null } });
       if (b.provider === 'anyapi') return json({ output: { found: false, data: null, reason: 'not_found' } });
       if (b.provider === 'outbound.dev') return json({ error: 'rate' }, 429);
     }
@@ -74,7 +75,7 @@ test('free only: no paid provider is called, and the GitHub email is never used'
   assert.equal(c.name, 'Jane Doe');
   assert.equal(c.email, undefined);
   assert.equal(c.costUsd, 0);
-  assert.ok(!calls.some((x) => /hunterio|apify|anyapi|outbound/.test(x)), calls.join(','));
+  assert.ok(!calls.some((x) => /hunterio|apollo|apify|anyapi|outbound/.test(x)), calls.join(','));
   assert.equal(c.best, 'reply');
   assert.equal(c.replyOn, 'https://github.com/acme/x/issues/1');
   assert.ok(!JSON.stringify(c).includes('personal.example'));
@@ -102,8 +103,8 @@ test('paid: Hunter misses (not billed), Apify finds the LinkedIn by name; wrong 
   const c = await enrich.enrichLead(lead(), { maxUsd: 0.1 });
   assert.equal(c.linkedin?.url, 'https://www.linkedin.com/in/jane-acme');
   assert.equal(c.email, undefined);
-  // Hunter miss = $0, Apify 2 results x $0.008, anyapi not_found = $0
-  assert.equal(c.costUsd, 0.016);
+  // Hunter miss = $0, Apollo miss = $0, Apify 2 results x $0.008, anyapi bills its call even on not_found ($0.012)
+  assert.equal(c.costUsd, 0.028);
 });
 
 test('budget is a hard cap: below the Hunter price nothing paid runs', async () => {
@@ -127,4 +128,31 @@ test('applyContact stores the card and fills lead.contact', () => {
   enrich.applyContact(l, { confidence: 'medium', reasons: [], replyOn: l.url, best: 'email', steps: [], costUsd: 0, enrichedAt: 'x', email: { address: 'a@b.co', verified: true, via: 'Hunter' }, linkedin: { url: 'https://www.linkedin.com/in/a', match: 'self-linked' } });
   assert.deepEqual(l.contact, { email: 'a@b.co', linkedin: 'https://www.linkedin.com/in/a' });
   assert.equal(l.status, 'enriched');
+});
+
+test('paid: Hunter misses, Apollo matches: email, LinkedIn, title and company size (buying power); Apify not needed', async () => {
+  globalThis.fetch = fakeNet({
+    apollo: { person: { id: 'p1', name: 'Jane Doe', title: 'CTO', email: 'jane@acmeai.com', email_status: 'verified', linkedin_url: 'https://www.linkedin.com/in/jane-acme', organization: { name: 'AcmeAI', estimated_num_employees: 600 } } },
+  });
+  const c = await enrich.enrichLead(lead(), { maxUsd: 0.1 });
+  assert.deepEqual(c.email, { address: 'jane@acmeai.com', verified: true, via: 'Apollo' });
+  assert.equal(c.companySize, 600);
+  assert.equal(c.title, 'CTO');
+  assert.equal(c.linkedin?.url, 'https://www.linkedin.com/in/jane-acme');
+  assert.equal(c.costUsd, 0.026, 'Hunter miss is free, Apollo match is $0.026');
+  assert.ok(!calls.some((x) => x.startsWith('apify')), calls.join(','));
+});
+
+test('Apollo: a different person with the same company is not accepted, and a miss is not billed', async () => {
+  globalThis.fetch = fakeNet({ apollo: { person: { id: 'p2', name: 'Bob Smith', email: 'bob@acmeai.com', organization: { name: 'AcmeAI' } } } });
+  const c = await enrich.enrichLead(lead(), { maxUsd: 0.04 });
+  assert.equal(c.email, undefined);
+  assert.equal(c.costUsd, 0);
+});
+
+test('Apollo is paid once per person: a match without email is not repeated with the LinkedIn it returned', async () => {
+  globalThis.fetch = fakeNet({ apollo: { person: { id: 'p1', name: 'Jane Doe', linkedin_url: 'https://www.linkedin.com/in/jane-acme', organization: { name: 'AcmeAI', estimated_num_employees: 40 } } } });
+  const c = await enrich.enrichLead(lead(), { maxUsd: 0.1 });
+  assert.equal(calls.filter((x) => x.startsWith('apollo')).length, 1, calls.join(','));
+  assert.equal(c.companySize, 40);
 });

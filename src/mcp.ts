@@ -189,22 +189,20 @@ const LEAD_TOOLS: ToolDef[] = [
     name: 'enrich_leads',
     description:
       'Find how to reach judged leads: real name, company, X profile, LinkedIn, work email, website, plus the post to reply on. ' +
-      'Free first (the person\'s own public profiles and published links, Monid free X/LinkedIn/email). Paid steps run only inside max_usd: ' +
-      'LinkedIn profile search ~$0.005 (accepted only on a name match), outbound.dev work email $0.02 billed only when found. ' +
-      'Never uses emails from GitHub. Give lead_indexes, or omit them to enrich the top judged leads without contacts.',
+      'Cheapest first: the person\'s own public profiles and links ($0), Monid free endpoints ($0), Hunter email ($0.0245, only when found), Apollo match ($0.026, only on a match; also gives company size), Apify LinkedIn by name ($0.008/result), anyapi email from LinkedIn ($0.012 per call, billed even on a miss), outbound.dev ($0.02 if found). Stops at the first email. Results are cached 30 days, so nothing is paid twice. Emails from GitHub are never used.',
     inputSchema: {
       type: 'object',
       properties: {
         lead_indexes: { type: 'array', items: { type: 'integer' }, description: 'Lead numbers from list_leads.' },
         limit: { type: 'integer', minimum: 1, maximum: 25, default: 10 },
         min_score: { type: 'integer', minimum: 0, maximum: 10, default: 6 },
-        max_usd: { type: 'number', minimum: 0, maximum: 1, default: 0, description: 'Total spend cap for this call. 0 = free only. Ask the user before raising it.' },
+        max_usd: { type: 'number', minimum: 0, maximum: 1, default: 0.5, description: 'Total spend cap for this call (default $0.50, about 10-20 leads). Typical cost is $0.025-0.05 per lead with a contact. 0 = free sources only.' },
       },
     },
     annotations: { openWorldHint: true },
     run: async (a) => {
       const idx = Array.isArray(a.lead_indexes) ? (a.lead_indexes as unknown[]).map(Number).filter((x) => Number.isInteger(x) && x > 0) : undefined;
-      const results = await enrichTopLeads(loadState(), { indexes: idx, limit: optNum(a.limit), minScore: optNum(a.min_score), maxUsd: Math.min(1, Math.max(0, optNum(a.max_usd) ?? 0)) });
+      const results = await enrichTopLeads(loadState(), { indexes: idx, limit: optNum(a.limit), minScore: optNum(a.min_score), maxUsd: Math.min(1, Math.max(0, optNum(a.max_usd) ?? 0.5)) });
       const st = loadState();
       const spent = results.reduce((x, r) => x + r.card.costUsd, 0);
       for (const r of results) {
@@ -491,7 +489,7 @@ export const PEAK_LEADS_PROMPT = [
   '3. Judge every candidate: verdict, tier, score, one-sentence reason from their own words. Never invent facts.',
   '4. Call save_leads with ALL verdicts, creators and noise included, judged_by set to your model name. Repeat get_inbox -> judge -> save_leads until the inbox is empty or you have judged 100.',
   '5. Call list_leads and show the user a table: score, verdict/tier, who, date, why, link.',
-  '6. Only if the user asks: enrich_leads to get name, X, LinkedIn and work email (free unless the user sets max_usd); find_people at a buyer company for other people. Do not draft or send outreach unless asked; every message needs sequence_approve by the user.',
+  '6. Only if the user asks: enrich_leads to get name, company size, X, LinkedIn and work email (cheapest provider first, default cap $0.50); find_people at a buyer company for other people. Do not draft or send outreach unless asked; every message needs sequence_approve by the user.',
 ].join('\n');
 
 const PROMPTS = [

@@ -22,13 +22,16 @@ import type { PipelineState, SignalLead } from './types';
 
 const DAY = 24 * HOUR;
 /** Measured on Monid 2026-12-15 (listed prices can differ from what upstream routes charge). */
-const PRICES = { linkedinPerResult: 0.008, linkedinMaxResults: 3, hunterEmail: 0.0245, anyapiEmail: 0.012, outboundEmail: 0.02 };
+const PRICES = { linkedinPerResult: 0.008, linkedinMaxResults: 3, hunterEmail: 0.0245, apolloMatch: 0.026, anyapiEmail: 0.012 /* billed per call */, outboundEmail: 0.02 };
 
 export type LinkedInMatch = 'self-linked' | 'name-matched' | 'none';
 
 export interface ContactCard {
   name?: string;
   company?: string;
+  /** Employees at their company (Apollo): buying power, a CTO at 600 people beats a freelancer. */
+  companySize?: number;
+  title?: string;
   confidence: 'high' | 'medium' | 'low';
   reasons: string[];
   x?: { url: string; handle: string; bio?: string; followers?: number };
@@ -259,6 +262,47 @@ export async function enrichLead(lead: SignalLead, opts: { maxUsd?: number; stat
     } else step('email (Hunter)', 'skipped: needs $0.025 of budget');
   };
 
+  // Apollo people match ($0.026; a no-match is free). Gives email, LinkedIn, title and company size in one call.
+  let companySize: number | undefined;
+  let title: string | undefined;
+  const apolloTried = new Set<string>();
+  let apolloMatched = false; // one match per person: never pay Apollo twice for the same person
+  const tryApollo = async () => {
+    if (email || apolloMatched || !name || !(linkedin || company || domain)) return;
+    const q: Record<string, unknown> = linkedin ? { linkedin_url: linkedin.url, name } : { name, ...(company ? { organization_name: company } : {}), ...(domain ? { domain } : {}) };
+    const qKey = JSON.stringify(q).toLowerCase();
+    if (apolloTried.has(qKey)) return;
+    apolloTried.add(qKey);
+    if (!canSpend(budget, PRICES.apolloMatch)) {
+      step('email (Apollo)', 'skipped: needs $0.026 of budget');
+      return;
+    }
+    const r = await paid('apollo', '/people/match', q, 'queryParams');
+    const pr = o(r.out?.person);
+    const matched = Boolean(pr.id || pr.name) && (linkedin ? true : namesMatch(name, s(pr.name) || `${s(pr.first_name)} ${s(pr.last_name)}`));
+    const cost = matched && !r.hit ? PRICES.apolloMatch : 0; // Apollo bills a match, not a miss
+    spend(budget, cost);
+    if (!matched) {
+      step('email (Apollo, $0.026 if matched)', r.error ?? 'no match', cost);
+      return;
+    }
+    apolloMatched = true;
+    const org = o(pr.organization);
+    const addr = s(pr.email);
+    if (addr && !/email_not_unlocked|domain\.com$/i.test(addr)) email = { address: addr, verified: s(pr.email_status) === 'verified', via: 'Apollo' };
+    const pli = s(pr.linkedin_url);
+    if (!linkedin && /linkedin\.com\/in\//i.test(pli)) linkedin = { url: pli, match: 'name-matched', headline: s(pr.headline) || s(pr.title) || undefined };
+    if (!company && s(org.name)) company = s(org.name);
+    const n = Number(org.estimated_num_employees);
+    if (Number.isFinite(n) && n > 0) companySize = n;
+    title = s(pr.title) || undefined;
+    if (!x && s(pr.twitter_url)) {
+      const h = s(pr.twitter_url).replace(/\/+$/, '').split('/').pop()!;
+      x = { url: `https://x.com/${h}`, handle: h };
+    }
+    step('email (Apollo, $0.026 if matched)', `${email?.via === 'Apollo' ? email.address : 'matched, no email'}${companySize ? ` · ${companySize} employees` : ''}`, cost);
+  };
+
   // Paid LinkedIn search, only when nothing cheaper found it. Exact first+last name; accepted only on a match.
   const searchLinkedInPaid = async () => {
     if (linkedin || !name || card?.confidence === 'low') return;
@@ -281,17 +325,20 @@ export async function enrichLead(lead: SignalLead, opts: { maxUsd?: number; stat
     }
   };
 
+  // Cheapest first: Hunter bills only a found email; Apollo bills a match; Apify bills every result.
   await tryHunter();
+  await tryApollo();
   await searchLinkedInPaid();
   await tryHunter(); // a company learned from LinkedIn gives Hunter a second chance
+  await tryApollo();
   if (!email && linkedin) {
     if (canSpend(budget, PRICES.anyapiEmail)) {
       const r = await paid('anyapi', '/linkedin.email', { profileUrl: linkedin.url, max_cost_usd: PRICES.anyapiEmail });
       const e = emailFrom(r.out);
-      const cost = e && !r.hit ? PRICES.anyapiEmail : 0; // anyapi does not bill a not_found
+      const cost = r.hit || r.error ? 0 : PRICES.anyapiEmail; // billed even on not_found (measured 2026-12-16, despite its message)
       spend(budget, cost);
       if (e) email = { ...e, via: 'anyapi' };
-      step('email (anyapi from LinkedIn, $0.012)', e ? e.address : r.error ?? 'not found', cost);
+      step('email (anyapi from LinkedIn, $0.012 per call)', e ? e.address : r.error ?? 'not found', cost);
     } else step('email (anyapi)', 'skipped: needs $0.012 of budget');
   }
   if (!email && name && (linkedin || company) && canSpend(budget, PRICES.outboundEmail)) {
@@ -310,6 +357,8 @@ export async function enrichLead(lead: SignalLead, opts: { maxUsd?: number; stat
   return {
     name,
     company,
+    companySize,
+    title,
     confidence,
     reasons: card?.reasons ?? [],
     x,
