@@ -7,12 +7,11 @@
 | Route | What it is |
 |---|---|
 | [`/`](https://steroidgtm.vercel.app/) | Landing page |
-| [`/secret`](https://steroidgtm.vercel.app/secret) | Lead console: inbox, judged leads, contacts (email-gated access for paid actions) |
 | [`/simulator`](https://steroidgtm.vercel.app/simulator) | iMessage simulator with a live Monid trace viewer |
 | [`/console`](https://steroidgtm.vercel.app/console) | Command console: any iMessage command from the browser |
 | `/api/mcp` | Hosted HTTP MCP server (off until `MCP_SECRET` is set) |
 
-Public pages run \$0 commands for anyone. Paid commands (`enrich`, `email`, `signals`, `research`, `leads`, `watch`, `teardown`, `--max-usd`) need an approved `/secret` session or `Authorization: Bearer <ADMIN_SECRET>`, and public responses never include emails, notes or access requests (`src/lib/commandPolicy.ts`).
+Public pages run \$0 commands for anyone. Paid commands (`enrich`, `email`, `signals`, `research`, `leads`, `watch`, `teardown`, `--max-usd`) need an approved admin session or `Authorization: Bearer <ADMIN_SECRET>`, and public responses never include emails, notes or access requests (`src/lib/commandPolicy.ts`).
 
 ## Architecture
 

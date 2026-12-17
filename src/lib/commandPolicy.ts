@@ -63,13 +63,13 @@ export function needsAccessReply(command: string, label?: string): string {
   return [
     `Needs access: "${command.trim().slice(0, 80)}" runs ${label ?? 'a paid lookup'}, which is charged to this deployment's Monid wallet.`,
     `Free for everyone: scan, who <handle>, status, approve <#>, skip <#>, track, icp, providers, help.`,
-    `To run paid commands: sign in at /secret (approved email) or send Authorization: Bearer <ADMIN_SECRET>. Or run SteroidGTM locally with your own MONID_API_KEY.`,
+    `To run paid commands: sign in through the private lead console link (approved email) or send Authorization: Bearer <ADMIN_SECRET>. Or run SteroidGTM locally with your own MONID_API_KEY.`,
   ].join('\n');
 }
 
 /** Appended to replies when a public caller's changes were not written to the shared (Redis) pipeline. */
 export const PREVIEW_NOTE =
-  '(Preview: changes from this chat are not saved to the shared pipeline. Sign in at /secret to save them.)';
+  '(Preview: changes from this chat are not saved to the shared pipeline. Sign in through the private lead console link to save them.)';
 
 // ---------------------------------------------------------------------------
 // Sanitizing

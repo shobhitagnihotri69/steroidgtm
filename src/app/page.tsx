@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * Landing page. Live numbers come from /api/state (the same shared, seeded pipeline as /secret, /simulator and
- * /console; public callers get the sanitized snapshot). The Command Center that used to live here is at /console.
+ * Landing page. Live numbers come from /api/state (the same shared, seeded pipeline as /simulator, /console and
+ * the private lead console; public callers get the sanitized snapshot). The Command Center that used to live here is at /console.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { SignalLead } from '@/lib/types';
@@ -20,7 +20,7 @@ interface Stats {
   lastScanAt?: string;
 }
 
-/** Same rules as the /secret overview: skipped leads don't count, peak = score >= 8 (the 80% gate). */
+/** Same rules as the private lead console overview: skipped leads don't count, peak = score >= 8 (the 80% gate). */
 function computeStats(leads: Lead[], lastScanAt?: string): Stats {
   const live = leads.filter((l) => l.status !== 'skipped');
   return {
@@ -111,8 +111,7 @@ export default function Landing() {
             <a className={s.navLink} href="#pipeline">Pipeline</a>
             <a className={s.navLink} href="#how">How it works</a>
             <a className={s.navLink} href="/simulator">Simulator</a>
-            <a className={s.navLink} href="/console">Console</a>
-            <a className={s.navLink} href="/secret">Sandbox Radar →</a>
+            <a className={s.navLink} href="/console">Console →</a>
           </nav>
         </div>
       </header>
@@ -133,8 +132,9 @@ export default function Landing() {
             contact costs <b>cents</b>, and nothing is sent until you approve it.
           </p>
           <div className={s.ctaRow}>
-            <a className={`${s.btn} ${s.primary}`} href="/secret">Open Sandbox Radar →</a>
-            <a className={s.btn} href="/simulator">Try the iMessage simulator</a>
+            <a className={`${s.btn} ${s.primary}`} href="/simulator">Try the iMessage simulator →</a>
+            <a className={s.btn} href="/console">Open the Command Console</a>
+            <a className={s.btn} href="#connect">Connect your AI (MCP)</a>
           </div>
           <div className={s.compare}>
             <div className={`${s.priceCard} ${s.priceWin}`}>
@@ -168,7 +168,7 @@ export default function Landing() {
             {kpi('Evaluators', stats?.evaluators, 'comparing or building', s.toneTeal)}
             {kpi('Judged', stats?.judged, 'verdicts saved by an AI')}
           </div>
-          {error && <div className={s.notice}>Couldn’t load live stats ({error}). The pipeline is still browsable in Sandbox Radar.</div>}
+          {error && <div className={s.notice}>Couldn’t load live stats ({error}). The pipeline is still browsable in the Command Console.</div>}
         </section>
 
         {/* ---------- architecture ---------- */}
@@ -185,17 +185,12 @@ export default function Landing() {
         </section>
 
         {/* ---------- CTAs ---------- */}
-        <section className={s.section}>
+        <section id="connect" className={s.section}>
           <div className={s.sectionHead}>
             <h2>Open it</h2>
           </div>
           <div className={s.cards}>
-            <a className={`${s.card} ${s.cardHot}`} href="/secret">
-              <span className={s.cardTitle}>Sandbox Radar <span aria-hidden>→</span></span>
-              <span className={s.cardPath}>/secret</span>
-              <span className={s.cardBody}>Inbox triage, judged leads, contacts and the competitor market, all in one place.</span>
-            </a>
-            <a className={s.card} href="/simulator">
+            <a className={`${s.card} ${s.cardHot}`} href="/simulator">
               <span className={s.cardTitle}>iMessage Simulator <span aria-hidden>→</span></span>
               <span className={s.cardPath}>/simulator</span>
               <span className={s.cardBody}>Text the agent in your browser, the same way you would over Keiki iMessage.</span>

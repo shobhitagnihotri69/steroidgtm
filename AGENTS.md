@@ -24,7 +24,7 @@ Connect the MCP server first: see [docs/connect.md](docs/connect.md).
    LinkedIn $0.008/result; anyapi email $0.012). Rank who to contact by buying power: company size.
    Emails from GitHub are never used. `find_people` finds other people at a company. Outreach is written or approved by the user; nothing is sent automatically.
 
-The web console (`/secret`) shows the same inbox and leads; `npm run sweep` runs a sweep from cron.
+The web console (private link, not listed publicly) shows the same inbox and leads; `npm run sweep` runs a sweep from cron.
 
 ## Budget and limits
 

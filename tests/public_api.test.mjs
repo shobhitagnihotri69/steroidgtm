@@ -113,7 +113,8 @@ test('needsAccessReply names the command and how to get access', () => {
   const r = policy.needsAccessReply('enrich 1', 'LinkedIn enrichment');
   assert.match(r, /Needs access: "enrich 1"/);
   assert.match(r, /LinkedIn enrichment/);
-  assert.match(r, /\/secret/);
+  assert.match(r, /private lead console link/);
+  assert.doesNotMatch(r, /\/secret/, 'public reply must not reveal the private console path');
 });
 
 // ---------------------------------------------------------------------------

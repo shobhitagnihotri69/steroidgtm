@@ -71,7 +71,7 @@ every MCP process on the machine, so Claude, Gemini and Codex running the same s
 run in parallel (a 7-phrase run takes about 30 s instead of about 160 s). Its terms make you responsible for privacy and marketing-law compliance (section 7.3) and forbid spam
 (3.3d): contact few people, about their own post, and only after the user approves each message.
 
-## Web console (`/secret`)
+## Web console (private link)
 
 Tabs: Overview (leads per day, sweep status, free-quota meters, spend), Inbox (everything sweeps found, ranked;
 judge with B/E/C/N keys, J/K to move, 1-5 for tier), Leads (filter, notes, find the right
