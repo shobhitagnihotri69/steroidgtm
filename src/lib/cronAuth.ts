@@ -13,3 +13,18 @@ export function isCronAuthorized(req: Request, secret = process.env.CRON_SECRET?
   const want = Buffer.from(secret);
   return given.length === want.length && timingSafeEqual(given, want);
 }
+
+/**
+ * For routes with side effects outside this app (e.g. /api/digest sends an iMessage): requires the CRON_SECRET
+ * bearer whenever it is set, and is open only in local dev (CRON_SECRET unset and not on Vercel). A public deploy
+ * that forgot CRON_SECRET fails closed instead of letting anyone trigger sends.
+ */
+export function isCronAuthorizedStrict(
+  req: Request,
+  opts: { secret?: string; isPublic?: boolean } = {}
+): boolean {
+  const secret = opts.secret ?? process.env.CRON_SECRET?.trim();
+  const isPublic = opts.isPublic ?? Boolean(process.env.VERCEL);
+  if (!secret) return !isPublic;
+  return isCronAuthorized(req, secret);
+}

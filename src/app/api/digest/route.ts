@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { runRadarScan } from '@/lib/agent';
+import { isCronAuthorizedStrict } from '@/lib/cronAuth';
 import { buildLeadsCsv } from '@/lib/keiki';
 import { loadState } from '@/lib/store';
 
@@ -54,12 +55,19 @@ async function sendDigest(recipientArg?: string, queryArg?: string, attachCsv = 
   );
 }
 
+// Sends a real iMessage (Keiki free tier: 5 outbound per agent), so it is never public: Vercel cron sends
+// "Authorization: Bearer <CRON_SECRET>"; without CRON_SECRET it only runs in local dev.
+const unauthorized = () =>
+  Response.json({ ok: false, error: 'unauthorized' }, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
+
 export async function GET(req: Request) {
+  if (!isCronAuthorizedStrict(req)) return unauthorized();
   const csv = new URL(req.url).searchParams.get('csv') === '1';
   return sendDigest(undefined, undefined, csv);
 }
 
 export async function POST(req: Request) {
+  if (!isCronAuthorizedStrict(req)) return unauthorized();
   const body = (await req.json().catch(() => ({}))) as { recipient?: string; query?: string; attachCsv?: boolean };
   return sendDigest(body.recipient, body.query, body.attachCsv === true);
 }

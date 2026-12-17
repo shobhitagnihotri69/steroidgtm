@@ -173,3 +173,58 @@ export async function withPersistentState<T>(fn: () => Promise<T>): Promise<{ re
   await saveStateAsync(state);
   return { result, state };
 }
+
+// ---------------------------------------------------------------------------
+// One shared pipeline for every surface (/secret via /api/app, / via /api/state + /api/command, /simulator via
+// /api/demo). Same source as above (Redis when configured, else disk), plus seed-on-empty. The seeder is passed in
+// (seedLeads.ts) so this file stays free of lead-logic imports.
+// ---------------------------------------------------------------------------
+
+/** Fills an empty state in place (e.g. with the judged seed leads). Returns true if it changed anything. */
+export type StateSeeder = (state: PipelineState) => boolean;
+
+/** Where a shared-state write ended up. 'none' = Redis is the source of truth and this caller may not write to it. */
+export type SharedSave = 'redis' | 'local' | 'none';
+
+/**
+ * loadStateAsync() plus seed-on-empty: a fresh deployment (or one without Redis, where nothing persists) shows
+ * the seed instead of an empty pipeline. The seed is saved once (Redis when configured, else disk); a failed
+ * save (read-only filesystem, Redis hiccup) still returns the seeded state for this request.
+ */
+export async function loadSharedState(seed?: StateSeeder): Promise<PipelineState> {
+  const state = await loadStateAsync();
+  if (seed && (state.leads ?? []).length === 0 && seed(state)) {
+    try {
+      if (getUpstashConfig()) await saveStateAsync(state);
+      else saveState(state);
+    } catch {
+      /* show the seed anyway */
+    }
+  }
+  return state;
+}
+
+/**
+ * Like withPersistentState, but seeds an empty state first, and writes back to Redis only when `persist` is true.
+ * Public callers get persist=false: they work on a throwaway local copy of the shared pipeline, so an anonymous
+ * "scan" (which replaces the lead list) or "skip 1" can't change the judged leads everyone else sees.
+ * Without Redis the local files are the store, so changes are kept either way (local dev, unchanged behaviour).
+ */
+export async function withSharedState<T>(
+  fn: () => Promise<T>,
+  opts: { persist: boolean; seed?: StateSeeder }
+): Promise<{ result: T; state: PipelineState; saved: SharedSave }> {
+  const shared = await loadSharedState(opts.seed);
+  const redis = getUpstashConfig() !== null;
+  if (redis) {
+    // Give the sync code (loadState/saveState) the shared state as its working copy.
+    saveConfig(shared.config);
+    saveState(shared);
+  }
+  const result = await fn();
+  const state = loadState();
+  if (!redis) return { result, state, saved: 'local' };
+  if (!opts.persist) return { result, state, saved: 'none' };
+  await saveStateAsync(state);
+  return { result, state, saved: 'redis' };
+}

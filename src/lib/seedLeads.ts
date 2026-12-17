@@ -4,7 +4,15 @@
  * Upstash Redis (where nothing persists between requests). With Redis they are saved once and then live there.
  * Regenerate from internship/boxlite/leads/save_verdicts_*.json.
  */
-import type { VerdictInput } from './tools';
+import type { StateSeeder } from './store';
+import { saveVerdicts, type VerdictInput } from './tools';
+
+/** Seeder for loadSharedState / withSharedState: puts the judged seed leads into an empty pipeline. */
+export const seedJudgedLeads: StateSeeder = (state) => {
+  if ((state.leads ?? []).length > 0) return false;
+  saveVerdicts(state, SEED_LEADS);
+  return true;
+};
 
 export const SEED_LEADS: VerdictInput[] = [
  {

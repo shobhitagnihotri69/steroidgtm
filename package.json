@@ -2,7 +2,7 @@
   "name": "steroidgtm",
   "version": "0.1.0",
   "private": true,
-  "description": "SteroidGTM \u2014 Open-source iMessage GTM & Intent Radar Agent built with Keiki + Monid. Open-source alternative to the signal-finding and DM-drafting part of tools like PumpGTM.",
+  "description": "SteroidGTM (Keiki + Monid Hackathon): an open-source GTM agent you run from iMessage or any MCP-capable AI. Finds buyer signals for $0 through Monid, lets your AI judge them, enriches within a capped paid budget, and delivers leads over Keiki iMessage. Live at https://steroidgtm.vercel.app",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

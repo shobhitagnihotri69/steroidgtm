@@ -12,8 +12,8 @@ import { createDefaultRegistry } from '../../../lib/providers';
 import { addToInbox, getInbox, listInbox, pruneInbox, recordSweep, sweep, sweepLog } from '../../../lib/inbox';
 import { loadMarket } from '../../../lib/market';
 import { approveItem, markSent, rejectItem, retryItem, tick } from '../../../lib/sequences';
-import { getUpstashConfig, loadState, loadStateAsync, saveState, saveStateAsync, withPersistentState } from '../../../lib/store';
-import { SEED_LEADS } from '../../../lib/seedLeads';
+import { loadSharedState, loadState, loadStateAsync, saveState, withPersistentState } from '../../../lib/store';
+import { seedJudgedLeads } from '../../../lib/seedLeads';
 import {
   ALL_SOURCES,
   DEFAULT_BUYER_PHRASES,
@@ -65,21 +65,9 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()) : undefined);
 
-/** An empty state (fresh deployment, or no Redis so nothing persisted) gets the judged seed leads. */
-async function withSeed(state: PipelineState): Promise<PipelineState> {
-  if ((state.leads ?? []).length > 0) return state;
-  saveVerdicts(state, SEED_LEADS);
-  try {
-    if (getUpstashConfig()) await saveStateAsync(state);
-    else saveState(state);
-  } catch {
-    // read-only filesystem or Redis hiccup: still show the seed for this request
-  }
-  return state;
-}
-
 async function authed(req: Request): Promise<{ state: PipelineState; denied?: Response; open?: boolean }> {
-  const state = await withSeed(await loadStateAsync());
+  // Shared with / and /simulator: an empty state (fresh deployment, or no Redis) gets the judged seed leads.
+  const state = await loadSharedState(seedJudgedLeads);
   const a = appAuth(req, state);
   if (!a.ok) return { state, denied: json({ ok: false, error: 'unauthorized', signedInAs: a.email }, 401) };
   return { state, open: a.mode === 'open' };

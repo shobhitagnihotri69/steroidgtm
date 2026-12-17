@@ -1,84 +1,91 @@
-# SteroidGTM
+# SteroidGTM: Keiki + Monid Hackathon
 
-**An open-source GTM agent you run from iMessage. It finds buyer signals, finds people, enriches companies, finds and verifies work emails, researches accounts with cited sources, and drafts DMs. You pay Monid per call, in cents, instead of a monthly seat. Built on [Keiki](https://onkeiki.com) (iMessage) + [Monid](https://monid.ai) (data/tool router).**
+**An open-source GTM agent you run from iMessage or from any MCP-capable AI.** It finds buyer signals for \$0 through Monid, your AI judges which posts are real buyers, it enriches contacts within a capped paid budget, and Keiki delivers the results over iMessage. You pay Monid per call, in cents, not a monthly seat.
 
-It is an open-source alternative to parts of two paid tools:
-- **PumpGTM** (from \$75/mo per LinkedIn account, per pumpgtm.com, checked 2026-12-13): signal-finding and DM drafting with human approval.
-- **Clay** (paid plans from \$50/mo, per clay.com/pricing, checked 2026-12-13): provider waterfalls for company and email enrichment, and Claygent-style web research.
+**Live:** https://steroidgtm.vercel.app
 
-It does **not** replace their contact databases, automatic multichannel sending, CRM sync or sequencers. See [What it doesn't do](#what-it-doesnt-do).
+| Route | What it is |
+|---|---|
+| [`/`](https://steroidgtm.vercel.app/) | Landing page |
+| [`/secret`](https://steroidgtm.vercel.app/secret) | Lead console: inbox, judged leads, contacts (email-gated access for paid actions) |
+| [`/simulator`](https://steroidgtm.vercel.app/simulator) | iMessage simulator with a live Monid trace viewer |
+| [`/console`](https://steroidgtm.vercel.app/console) | Command console: any iMessage command from the browser |
+| `/api/mcp` | Hosted HTTP MCP server (off until `MCP_SECRET` is set) |
 
-## Commands (text these to the agent)
+Public pages run \$0 commands for anyone. Paid commands (`enrich`, `email`, `signals`, `research`, `leads`, `watch`, `teardown`, `--max-usd`) need an approved `/secret` session or `Authorization: Bearer <ADMIN_SECRET>`, and public responses never include emails, notes or access requests (`src/lib/commandPolicy.ts`).
 
-| Command | What it does | Typical live cost* |
-|---|---|---|
-| `scan` / `scan ai sandbox` | Buyer signals from Hacker News + GitHub (public APIs) and Reddit + YouTube + TikTok (Monid free tools), scored 1–10 with a drafted DM | \$0 |
-| `signals e2b.dev` | Funding, open roles and tech stack for one company, with a buying-intent score. Every reason links to its source | ~\$0.016 |
-| `leads founder at e2b.dev` | People search by job title at a company or industry (Apollo via Monid; the free tier masks last names) | \$0 |
-| `enrich stripe.com` | Company **waterfall**: datalegion → apollo → akta, cheapest first, stops at the first hit, shows `tried: a(miss) → b(hit)` | ~\$0.01 |
-| `email Patrick Collison stripe.com` | Email **waterfall** (anyapi → outbound.dev), then deliverability check (reversecontact) | ~\$0.012 |
-| `research stripe.com: what did they launch recently` | Web search + page text → answer with numbered source links (LLM if `GEMINI_API_KEY`/`OPENAI_API_KEY` is set, otherwise extractive quotes) | ~\$0.008 |
-| `who hn:pg` / `who https://github.com/x` | Identity card: name, company, links, evidence and `high/medium/low` confidence from free sources (GitHub, HN, Reddit, YC, \$0 Monid endpoints). Never assumes a handle on one site is the same person elsewhere unless they linked it | \$0 |
-| `enrich 1` | LinkedIn lookup for lead #1, **only** when identity confidence ≥ medium; a result is kept only if the name (and company, if known) matches. Low-confidence leads can't be approved without `approve N force` | per Monid price |
-| `watch E2B` | Competitor brief | per Monid price |
-| `teardown https://yourstartup.com` | Reads a site and auto-configures ICP + keywords | per Monid price |
-| `approve 1` / `skip 1` | Human-in-the-loop status in `data/opencrm.md` | \$0 |
-| `export` | Sends `opencrm.md` + `leads.csv` as iMessage files | \$0 |
-| `track <k1, k2>` / `icp <text>` / `status` / `help` | Configure and inspect | \$0 |
+## Architecture
 
-\*Measured from live runs on 2026-12-13. Each command has a spend cap (default \$0.05–\$0.10), and a provider is skipped if its list price would exceed what's left. Every reply ends with what it cost.
-
-Without `MONID_API_KEY`, Monid-backed commands reply with a clearly labelled **DEMO** message and never invent data.
-
-## iMessage behaviour (Keiki)
-- 👍 tapback on your message so you know it was received
-- Typing indicator while slow commands run (live calls take 5–45 s)
-- Replies threaded to your message
-- `export` sends files via `turn.sendFile`
-- Daily digest (`POST /api/digest`, Vercel cron 09:00) with optional `leads.csv`
-- Optional "On it…" message before slow commands: `KEIKI_SEND_ACK=1`. It's off by default because Keiki's free tier allows 5 outbound messages per agent.
-
-## Quickstart
-```bash
-npm install
-cp .env.example .env        # add MONID_API_KEY (and Keiki keys for real iMessage)
-npm run dev                 # http://localhost:3000 — Command Center (providers, ICP, leads, sequences, approval queue)
-                            # http://localhost:3000/simulator — iMessage simulator + live Monid trace viewer
-npm test                    # unit tests (no network; fetch is stubbed)
+```mermaid
+flowchart LR
+  subgraph Monid["Monid: $0 first"]
+    D[discover] --> I[inspect schema] --> R[run]
+  end
+  S[Sweep: HN, GitHub, Reddit, X, YouTube, TikTok] --> Monid
+  Monid --> Inbox[(Inbox: unjudged posts)]
+  Inbox --> J{Any AI judge<br/>Claude, Codex, Gemini, Cursor<br/>via MCP + buyer rubric}
+  J -->|buyer / evaluator| L[(Leads: Redis or disk)]
+  J -->|creator / noise| X[Dropped for good]
+  L --> E[Enrich: capped paid waterfall<br/>cheapest provider first]
+  E --> K[Keiki iMessage<br/>replies, export, daily digest]
+  K -->|approve / skip / enrich N| L
 ```
 
-For real iMessage, set `KEIKI_SIGNING_SECRET`, `KEIKI_API_KEY`, `KEIKI_CONNECTION_ID` and `KEIKI_DEFAULT_RECIPIENT`. Then point your Keiki agent's dispatch URL at a public HTTPS URL for `/api/keiki`, using a tunnel to `npm run dev` or a Vercel deploy.
+## Keiki features used
 
-## Endpoints
-- `POST /api/keiki`: signed Keiki webhook (`verifyKeikiRequest`, `createTurnClient`). Returns 401 on a bad signature.
-- `POST /api/digest`: proactive iMessage digest through Keiki's developer messaging API.
-- `GET/POST /api/demo`: local simulator and trace inspector.
-- `GET /api/state`: Command Center snapshot (leads, config, providers in run order, sequences with A/B stats, outbox).
-- `POST /api/command` `{ "command": "..." }`: runs any iMessage command and returns `{ reply, state }`. Local tool with no auth: don't expose it publicly without adding auth.
-
-## How it's built
-| File | Role |
+| Feature | Where |
 |---|---|
-| `src/lib/agent.ts` | Command router (`handleImessageTurn`) |
-| `src/lib/public_signals.ts` | \$0 Hacker News + GitHub signals |
-| `src/lib/monid.ts` | Monid discover → inspect → run, plus scan / watch / teardown / LinkedIn |
-| `src/lib/waterfall.ts` | Company and email waterfalls with budget caps |
-| `src/lib/signals.ts` | Funding / hiring / tech-stack signals and intent score |
-| `src/lib/people.ts` | People search |
-| `src/lib/research.ts` | Cited web research |
-| `src/lib/keiki.ts` | Tapback, typing, threaded replies, file export |
-| `src/lib/store.ts` | `data/opencrm.md` + `data/state.json` |
+| Signed webhook (`verifyKeikiRequest`, 401 on bad signature) | `POST /api/keiki` |
+| 👍 tapback on every received message | `src/lib/keiki.ts` |
+| Typing indicator while slow commands run | `src/lib/keiki.ts` |
+| Threaded replies to your message | `src/lib/keiki.ts` |
+| `export`: `opencrm.md` + `leads.csv` as iMessage files (`turn.sendFile`) | `src/lib/keiki.ts` |
+| Daily digest through the developer messaging API, optional `leads.csv` (cron, `CRON_SECRET`-only) | `/api/digest` |
 
-Monid inputs are built from each endpoint's own `/v1/inspect` schema rather than guessed, and costs are read from each run's `billing.reportedCost`.
+## Monid features used
 
-## Testing status
-- **Verified live against Monid:** `scan`, `signals`, `leads`, `enrich <domain>`, `email`, `research`.
-- **Covered by stubbed tests only:** all Keiki behaviour (tapback, typing, files, digest), and the apollo/akta fallbacks in the company waterfall.
-- `npm test` runs the unit tests with no network access.
+| Feature | Where |
+|---|---|
+| discover → inspect → run for every call | `src/lib/monid.ts` |
+| Schema-mapped inputs built from each endpoint's `/v1/inspect`, not guessed; cost read from `billing.reportedCost` | `src/lib/monid.ts` |
+| \$0-first social and people search (Reddit, X, YouTube, TikTok, Apollo people), within free-tier quotas the server counts itself | `src/lib/monid.ts`, `src/lib/people.ts` |
+| Capped paid waterfall: company (datalegion → apollo → akta) and email (anyapi → outbound.dev → verify), stops at the first hit, never exceeds `max_usd` | `src/lib/waterfall.ts` |
+
+## Commands (iMessage, `/simulator` or `/console`)
+
+| Command | What it does | Cost |
+|---|---|---|
+| `scan` / `scan ai sandbox` | Buyer signals, scored, with a drafted reply | \$0 |
+| `who hn:pg` | Identity card from free sources with a confidence level | \$0 |
+| `approve 1` / `skip 1` / `export` / `status` / `help` | Pipeline actions | \$0 |
+| `enrich 1` / `enrich stripe.com` | LinkedIn / company waterfall | ~\$0.01 |
+| `email Patrick Collison stripe.com` | Email waterfall + deliverability check | ~\$0.012 |
+| `research stripe.com: what did they launch` | Cited web research | ~\$0.008 |
+
+Every reply ends with what it cost. Without `MONID_API_KEY`, Monid-backed commands reply with a labelled **DEMO** message and never invent data.
+
+## MCP quickstart
+
+```bash
+npm install
+cp .env.example .env          # MONID_API_KEY, optional GITHUB_TOKEN
+claude mcp add steroidgtm -s user -- npm --prefix "$PWD" run -s mcp
+```
+
+Then ask "find peak leads" or run `/mcp__steroidgtm__peak_leads`. Gemini CLI, Codex, Cursor, ChatGPT and claude.ai (hosted `/api/mcp`) are covered in [docs/connect.md](docs/connect.md). The workflow and buyer rubric are in [AGENTS.md](AGENTS.md).
+
+## Local development
+
+```bash
+npm run dev      # http://localhost:3000
+npm test         # 228 unit tests, no network (fetch is stubbed)
+npm run build
+```
+
+For real iMessage set `KEIKI_SIGNING_SECRET`, `KEIKI_API_KEY`, `KEIKI_CONNECTION_ID` and `KEIKI_DEFAULT_RECIPIENT`, then point your Keiki agent's dispatch URL at `https://<deploy>/api/keiki`. For shared state across instances, add Vercel's Upstash integration (`KV_REST_API_*`).
 
 ## What it doesn't do
-- No contact database of its own (PumpGTM advertises 2B+ contacts).
-- No automatic sending on LinkedIn, X or email. You approve and send.
-- No CRM sync, sequencer or website de-anonymisation (Clay has these on higher tiers).
-- Free people search masks last names. Getting the full name needs a paid lookup.
 
+- No contact database of its own and no automatic sending. Every outbound message needs human approval.
+- No CRM sync or website de-anonymisation.
+- Free people search masks last names; the full name needs a paid lookup.

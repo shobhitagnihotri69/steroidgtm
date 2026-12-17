@@ -102,10 +102,11 @@ export default function HomePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: trimmed }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { reply: string; state: PipelineState };
-      setMessages((prev) => [...prev, { role: 'agent', text: data.reply }]);
-      setState(data.state);
+      const data = (await res.json().catch(() => ({}))) as { reply?: string; state?: PipelineState; error?: string };
+      // A paid command without access comes back as 403 with a readable "Needs access" reply: show it in the chat.
+      if (!data.reply) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setMessages((prev) => [...prev, { role: 'agent', text: data.reply ?? '' }]);
+      if (data.state) setState(data.state);
     } catch (err) {
       setMessages((prev) => [...prev, { role: 'agent', text: `Error: ${err instanceof Error ? err.message : String(err)}` }]);
     } finally {
