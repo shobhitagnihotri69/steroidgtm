@@ -17,6 +17,9 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const BUDGET_MS = 40_000; // Vercel Hobby stops functions at 60 s; leave room to save
+// Searches start only in the first 25 s; a call started at 25 s ends by 40 s (15 s Monid / 20 s HTTP timeouts),
+// which leaves ~20 s to load and save the state in Redis.
+const SEARCH_MS = 25_000;
 
 async function handle(req: Request): Promise<Response> {
   if (!isCronAuthorized(req)) {
@@ -39,7 +42,7 @@ async function handle(req: Request): Promise<Response> {
       continue;
     }
     try {
-      const sw = await sweep(() => loadStateAsync(), { sources: [source], deadline: started + BUDGET_MS });
+      const sw = await sweep(() => loadStateAsync(), { sources: [source], deadline: started + SEARCH_MS });
       const { result } = await withPersistentState(async () => {
         const st = loadState();
         const log = recordSweep(st, sw.log, sw.candidates);

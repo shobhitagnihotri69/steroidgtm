@@ -164,7 +164,7 @@ export async function sweep(
     if (i > 0 && opts.deadline && Date.now() > opts.deadline) break;
     // The competitor and launch-thread sources ignore phrases; run them with the first batch only.
     const src = i === 0 ? sources : sources.filter((x) => x !== 'competitors' && x !== 'launch_threads');
-    results.push(await findSignals(await load(), { phrases: batch, sources: src, days: opts.days ?? 30, limit: opts.limit ?? 8 }));
+    results.push(await findSignals(await load(), { phrases: batch, sources: src, days: opts.days ?? 30, limit: opts.limit ?? 8, deadline: opts.deadline, shuffle: opts.deadline !== undefined }));
   }
   const byUrl = new Map<string, Candidate>();
   for (const r of results) for (const c of r.candidates) if (!byUrl.has(c.url)) byUrl.set(c.url, c);

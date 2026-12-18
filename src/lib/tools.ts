@@ -132,7 +132,7 @@ function monidKey(): string | null {
  * Monid calls have no timeout of their own and one hung Reddit search was seen to take the full 60 s, which killed
  * the whole Vercel sweep before it saved anything. Give up on a call after this long; the source reports an error.
  */
-export const MONID_TIMEOUT_MS = 20_000;
+export const MONID_TIMEOUT_MS = 15_000;
 export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -459,6 +459,10 @@ export interface FindSignalsInput {
   days?: number;
   limit?: number;
   maxUsd?: number;
+  /** epoch ms: calls not started by then are skipped (not cached), so a serverless sweep can still save in time. */
+  deadline?: number;
+  /** Shuffle phrase order, so repeated time-limited calls cover different phrases. */
+  shuffle?: boolean;
 }
 
 /** Thrown inside the cache loader to skip a call without caching anything. */
@@ -479,6 +483,13 @@ export interface FindSignalsResult {
  */
 export async function findSignals(state: PipelineState, input: FindSignalsInput = {}): Promise<FindSignalsResult> {
   const phrases = (input.phrases?.length ? input.phrases : DEFAULT_BUYER_PHRASES).map((p) => p.trim()).filter(Boolean).slice(0, 12);
+  if (input.shuffle) {
+    for (let i = phrases.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [phrases[i], phrases[j]] = [phrases[j], phrases[i]];
+    }
+  }
+  const outOfTime = () => input.deadline !== undefined && Date.now() > input.deadline;
   const sources = (input.sources?.length ? input.sources : FREE_SOURCES).filter((x) => ALL_SOURCES.includes(x));
   const days = Math.min(Math.max(Math.round(input.days ?? 30), 1), 365);
   const limit = Math.min(Math.max(Math.round(input.limit ?? 5), 1), 10);
@@ -504,6 +515,7 @@ export async function findSignals(state: PipelineState, input: FindSignalsInput 
     try {
       let charged = 0;
       const { value: raw, hit } = await cached<Raw[]>(key, ttl, async () => {
+        if (outOfTime()) throw new SkipError('out of time for this call; next sweep');
         if (cost > budget + 1e-9) throw new SkipError(`costs $${cost}/call; max_usd left $${budget.toFixed(4)}`);
         if (SOCIAL_QUOTA.has(source)) {
           const block = quotaBlock('social', QUOTA.social);
@@ -515,6 +527,7 @@ export async function findSignals(state: PipelineState, input: FindSignalsInput 
           await githubGate.acquire();
           await githubGate.acquire();
         }
+        if (outOfTime()) throw new SkipError('out of time for this call; next sweep'); // the GitHub gate can wait a minute
         budget -= cost;
         charged = cost;
         return SEARCHERS[source](phrase, days, limit);
