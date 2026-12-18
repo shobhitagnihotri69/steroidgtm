@@ -153,7 +153,7 @@ export interface SweepResult {
  */
 export async function sweep(
   load: () => Promise<PipelineState> | PipelineState,
-  opts: { phrases?: string[]; sources?: SignalSource[]; days?: number; limit?: number } = {}
+  opts: { phrases?: string[]; sources?: SignalSource[]; days?: number; limit?: number; /** epoch ms: start no new batch after this */ deadline?: number } = {}
 ): Promise<{ candidates: Candidate[]; log: Omit<SweepLog, 'added'>; problems: string[] }> {
   const phrases = opts.phrases?.length ? opts.phrases : SWEEP_PHRASES;
   const sources = (opts.sources?.length ? opts.sources : FREE_SOURCES).filter((x) => FREE_SOURCES.includes(x));
@@ -161,6 +161,7 @@ export async function sweep(
   for (let i = 0; i < phrases.length; i += 12) batches.push(phrases.slice(i, i + 12));
   const results: FindSignalsResult[] = [];
   for (const [i, batch] of batches.entries()) {
+    if (i > 0 && opts.deadline && Date.now() > opts.deadline) break;
     // The competitor and launch-thread sources ignore phrases; run them with the first batch only.
     const src = i === 0 ? sources : sources.filter((x) => x !== 'competitors' && x !== 'launch_threads');
     results.push(await findSignals(await load(), { phrases: batch, sources: src, days: opts.days ?? 30, limit: opts.limit ?? 8 }));

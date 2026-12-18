@@ -17,10 +17,14 @@ jobs:
           APP_URL: ${{ secrets.STEROIDGTM_URL || 'https://steroidgtm.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          auth=()
-          if [ -n "$CRON_SECRET" ]; then auth=(-H "Authorization: Bearer $CRON_SECRET"); fi
-          for s in launch_threads hackernews github competitors reddit x; do
+          if [ -z "$CRON_SECRET" ]; then echo "::error::CRON_SECRET repo secret is not set; the app answers 401"; exit 1; fi
+          failed=0
+          for s in reddit x launch_threads hackernews github competitors; do
             echo "== $s"
-            curl -sS --max-time 130 "${auth[@]}" "${APP_URL%/}/api/sweep?source=$s" || echo "($s failed, continuing)"
+            # --fail-with-body: a 401 or 500 now fails the job instead of showing green.
+            if ! curl -sS --fail-with-body --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}/api/sweep?source=$s"; then
+              echo "::error::$s sweep failed"; failed=1
+            fi
             echo
           done
+          exit $failed

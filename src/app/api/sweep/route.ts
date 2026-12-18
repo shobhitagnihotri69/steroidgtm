@@ -4,7 +4,7 @@
 //
 // A full sweep can take longer than one serverless call allows, and an unfinished call saved nothing. So this runs
 // one source at a time and saves after each, stopping before the time limit:
-//   GET /api/sweep                 every free source, in order, until ~100 s are used (the rest next call)
+//   GET /api/sweep                 every free source, Monid ones first, until ~40 s are used (the rest next call)
 //   GET /api/sweep?source=reddit   just one source (the hourly GitHub Action calls each source this way)
 // Relative imports (not '@/'), like /api/cron.
 import { isCronAuthorized } from '../../../lib/cronAuth';
@@ -27,7 +27,9 @@ async function handle(req: Request): Promise<Response> {
   if (only && !FREE_SOURCES.includes(only)) {
     return Response.json({ ok: false, error: `source must be one of ${FREE_SOURCES.join(', ')}` }, { status: 400 });
   }
-  const queue: SignalSource[] = only ? [only] : [...FREE_SOURCES];
+  // Reddit and X (Monid) first: they used to run last and were the ones cut off by the time limit.
+  const MONID_FIRST: SignalSource[] = ['reddit', 'x'];
+  const queue: SignalSource[] = only ? [only] : [...MONID_FIRST, ...FREE_SOURCES.filter((x) => !MONID_FIRST.includes(x))];
   const done: Array<{ source: SignalSource; found: number; added: number; problems: string[] }> = [];
   const skipped: SignalSource[] = [];
   let inbox = 0;
@@ -37,7 +39,7 @@ async function handle(req: Request): Promise<Response> {
       continue;
     }
     try {
-      const sw = await sweep(() => loadStateAsync(), { sources: [source] });
+      const sw = await sweep(() => loadStateAsync(), { sources: [source], deadline: started + BUDGET_MS });
       const { result } = await withPersistentState(async () => {
         const st = loadState();
         const log = recordSweep(st, sw.log, sw.candidates);

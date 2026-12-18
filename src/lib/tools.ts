@@ -128,13 +128,26 @@ function monidKey(): string | null {
   return k && k !== 'monid_live_...' ? k : null;
 }
 
+/**
+ * Monid calls have no timeout of their own and one hung Reddit search was seen to take the full 60 s, which killed
+ * the whole Vercel sweep before it saved anything. Give up on a call after this long; the source reports an error.
+ */
+export const MONID_TIMEOUT_MS = 20_000;
+export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Runs one Monid endpoint. A 404 from the free tools means "no match" and returns null. */
 /** Like monidRun, but returns the output as-is (some providers, e.g. Apify actors, return a list). */
 export async function monidRunRaw(provider: string, endpoint: string, input: { body?: unknown; queryParams?: unknown }): Promise<unknown> {
   const key = monidKey();
   if (!key) throw new Error('MONID_API_KEY is not set');
   try {
-    const run = await monidPost<Record<string, unknown>>('/run', { provider, endpoint, input }, key);
+    const run = await withTimeout(monidPost<Record<string, unknown>>('/run', { provider, endpoint, input }, key), MONID_TIMEOUT_MS, endpoint);
     return run.output ?? null;
   } catch (err) {
     if (/\b404\b/.test(String(err))) return null;
@@ -146,7 +159,7 @@ export async function monidRun(provider: string, endpoint: string, input: { body
   const key = monidKey();
   if (!key) throw new Error('MONID_API_KEY is not set');
   try {
-    const run = await monidPost<Record<string, unknown>>('/run', { provider, endpoint, input }, key);
+    const run = await withTimeout(monidPost<Record<string, unknown>>('/run', { provider, endpoint, input }, key), MONID_TIMEOUT_MS, endpoint);
     return o(run.output);
   } catch (err) {
     if (/\b404\b/.test(String(err))) return null;
@@ -398,7 +411,8 @@ const SOCIAL_QUOTA = new Set<SignalSource>(['reddit', 'x']);
  * Parallel calls per source. LinkedIn stays at 1 so the max_usd budget is exact. GitHub search allows
  * 10/min unauthenticated (30/min with GITHUB_TOKEN), enforced by the window gate in findSignals.
  */
-const CONCURRENCY: Record<SignalSource, number> = { competitors: 1, launch_threads: 1, hackernews: 4, github: 3, reddit: 2, x: 3, linkedin: 1 };
+// Reddit and X at 5: a sweep's 10 phrases finish in two rounds, inside Vercel's 60 s limit even with slow calls.
+const CONCURRENCY: Record<SignalSource, number> = { competitors: 1, launch_threads: 1, hackernews: 4, github: 3, reddit: 5, x: 5, linkedin: 1 };
 
 /** Allows at most `max` starts per `windowMs`; callers wait for a free slot. */
 export class RateGate {
