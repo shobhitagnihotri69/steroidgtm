@@ -133,6 +133,8 @@ function monidKey(): string | null {
  * the whole Vercel sweep before it saved anything. Give up on a call after this long; the source reports an error.
  */
 export const MONID_TIMEOUT_MS = 15_000;
+/** With a deadline, findSignals returns at most this long after it, whatever is still running. */
+export const HARD_STOP_MS = 10_000;
 export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -544,7 +546,18 @@ export async function findSignals(state: PipelineState, input: FindSignalsInput 
   // The competitor-repo source ignores phrases: one run covers every repo.
   const phrasesFor = (source: SignalSource) =>
     source === 'competitors' ? [COMPETITOR_PHRASE] : source === 'launch_threads' ? [LAUNCH_THREAD_PHRASE] : phrases;
-  const perSource = await Promise.all(sources.map((source) => mapLimit(phrasesFor(source), CONCURRENCY[source], (phrase) => runOne(source, phrase))));
+  // Hard stop: a search still running HARD_STOP_MS after the deadline (a GitHub rate-gate wait, a slow multi-page
+  // source) is reported as skipped, so findSignals returns and a serverless sweep can save what it has.
+  const bounded = (source: SignalSource, phrase: string): Promise<{ report: SourceReport; raw: Raw[] }> => {
+    if (input.deadline === undefined) return runOne(source, phrase);
+    const left = Math.max(0, input.deadline + HARD_STOP_MS - Date.now());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = new Promise<{ report: SourceReport; raw: Raw[] }>((resolve) => {
+      timer = setTimeout(() => resolve({ report: { source, phrase, status: 'skipped', count: 0, costUsd: 0, detail: 'out of time for this call; next sweep' }, raw: [] }), left);
+    });
+    return Promise.race([runOne(source, phrase), stop]).finally(() => clearTimeout(timer));
+  };
+  const perSource = await Promise.all(sources.map((source) => mapLimit(phrasesFor(source), CONCURRENCY[source], (phrase) => bounded(source, phrase))));
 
   // Filtering happens after the cache, so a cached result still respects new leads, seen URLs and negatives.
   for (const results of perSource) {
