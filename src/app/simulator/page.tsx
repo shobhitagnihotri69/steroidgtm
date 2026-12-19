@@ -19,6 +19,8 @@ const FLOW: { label: string; cmd: string }[] = [
   { label: '8 · export', cmd: 'export' },
 ];
 const EXTRA = ['help', 'status', 'enrich 1', 'watch E2B'];
+/** Buttons whose command is refused for public visitors (mirrors src/lib/commandPolicy.ts). */
+const NEEDS_ACCESS = /^(signals|leads|enrich|email|research|watch)\s/;
 
 const C = {
   bg: '#111827',
@@ -60,7 +62,7 @@ export default function HomePage() {
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       role: 'agent',
-      text: 'Keiki + Monid GTM Radar ready. Text "scan" to run $0 FreeAPI discovery (Reddit + YouTube + TikTok), then "enrich 1" for targeted LinkedIn outbound.',
+      text: 'SteroidGTM is ready. Text "scan" to find buyer signals for $0, "status" to see the pipeline, or "help" for every command. Buttons marked 🔒 are paid lookups and need access.',
     },
   ]);
   const [input, setInput] = useState('');
@@ -133,7 +135,7 @@ export default function HomePage() {
   });
 
   return (
-    <main style={{ maxWidth: 1760, margin: '0 auto', padding: 24, display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 24 }}>
+    <main style={{ maxWidth: 1760, margin: '0 auto', padding: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 520px), 1fr))', gap: 24 }}>
       <style>{`
         @keyframes sgtm-dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
         @keyframes sgtm-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
@@ -143,7 +145,11 @@ export default function HomePage() {
         <header style={{ padding: '16px 22px', borderBottom: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <div style={{ fontWeight: 700, fontSize: 20 }}>SteroidGTM · iMessage Agent</div>
-            <div style={{ fontSize: 14, color: C.muted }}>Keiki iMessage + Monid FreeAPI ($0 discovery) + OpenGrowth + Waterfall LinkedIn</div>
+            <div style={{ fontSize: 14, color: C.muted }}>Browser preview of the Keiki iMessage agent · $0 discovery first</div>
+            <nav style={{ display: 'flex', gap: 14, marginTop: 4, fontSize: 13 }}>
+              <a href="/" style={{ color: C.muted }}>← Home</a>
+              <a href="/console" style={{ color: C.muted }}>Command Console →</a>
+            </nav>
           </div>
           <span style={{ fontSize: 13, background: '#065f46', color: '#a7f3d0', padding: '6px 12px', borderRadius: 999, whiteSpace: 'nowrap' }}>
             Open-source alternative to PumpGTM's signal-finding + DM drafting
@@ -200,12 +206,14 @@ export default function HomePage() {
           {FLOW.map((f) => (
             <button key={f.cmd} disabled={loading} onClick={() => void send(f.cmd)} style={{ ...btn(false), background: '#0a2a52', borderColor: C.blue }}>
               {f.label}
+              {NEEDS_ACCESS.test(f.cmd) ? ' 🔒' : ''}
             </button>
           ))}
           <span style={{ width: 1, height: 24, background: '#374151', margin: '0 4px' }} />
           {EXTRA.map((cmd) => (
             <button key={cmd} disabled={loading} onClick={() => void send(cmd)} style={btn(false)}>
               {cmd}
+              {NEEDS_ACCESS.test(cmd) ? ' 🔒' : ''}
             </button>
           ))}
         </div>
@@ -239,7 +247,7 @@ export default function HomePage() {
           <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', gap: 16, textAlign: 'center' }}>
             <div>
               <div style={{ fontSize: 13, color: C.muted, textTransform: 'uppercase', letterSpacing: 1 }}>PumpGTM: from</div>
-              <div style={{ fontSize: 34, fontWeight: 800, color: C.red }}>$75/mo <span style={{ fontSize: 15, fontWeight: 600 }}>per LinkedIn seat</span></div>
+              <div style={{ fontSize: 34, fontWeight: 800, color: C.red }}>$75/mo <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>per LinkedIn seat</span></div>
             </div>
             <div style={{ fontSize: 22, color: C.grey }}>vs</div>
             <div>
@@ -250,7 +258,7 @@ export default function HomePage() {
         </div>
 
         <div style={{ background: C.bg, borderRadius: 18, border: `1px solid ${C.border}`, padding: 18 }}>
-          <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Niche Config (`radar.config.json`)</h2>
+          <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Niche Config <code style={{ fontSize: 14, color: C.muted }}>radar.config.json</code></h2>
           <div style={{ fontSize: 15, color: C.muted, lineHeight: 1.6 }}>
             <div><strong>Product:</strong> {state?.config.productName ?? 'Loading...'}</div>
             <div><strong>ICP:</strong> {state?.config.icp ?? '...'}</div>

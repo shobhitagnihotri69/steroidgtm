@@ -1,7 +1,8 @@
 # Connect SteroidGTM to any AI
 
-One MCP server, the same tools for every client: `buyer_rubric`, `find_signals`, `save_leads`, `list_leads`,
-`find_people`, `get_email`, plus `scan`, `who`, `enrich`, `icp_from` and `sequence_*`. Clients that support MCP
+One MCP server, the same tools for every client: `buyer_rubric`, `get_inbox`, `sweep`, `find_signals`,
+`save_leads`, `list_leads`, `enrich_leads`, `find_people`, `get_email`, plus `scan`, `who`, `enrich`, `icp_from`
+and `sequence_*`. Clients that support MCP
 prompts also get `peak_leads`, the whole find, judge, save and list loop as one command.
 
 Replace `/ABS/PATH` with the absolute path of this folder. The server reads `MONID_API_KEY` (and optional

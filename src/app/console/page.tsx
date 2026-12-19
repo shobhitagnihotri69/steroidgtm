@@ -89,7 +89,7 @@ function Panel({ title, right, children }: { title: string; right?: React.ReactN
         <h2 style={{ margin: 0, fontSize: 13, fontWeight: 600, letterSpacing: 0.3, textTransform: 'uppercase', color: C.muted }}>{title}</h2>
         {right}
       </header>
-      <div style={{ padding: 14 }}>{children}</div>
+      <div style={{ padding: 14, overflowX: 'auto' }}>{children}</div>
     </section>
   );
 }
@@ -162,7 +162,7 @@ export default function CommandCenter() {
     <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontSize: 14 }}>
       <header style={{ borderBottom: `1px solid ${C.border}`, padding: '14px 24px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 700, letterSpacing: 0.4 }}>
-          <a href="/" style={{ color: C.text, textDecoration: 'none' }}>SteroidGTM</a> <span style={{ color: C.muted, fontWeight: 400 }}>· Command Center</span>
+          <a href="/" style={{ color: C.text, textDecoration: 'none' }}>SteroidGTM</a> <span style={{ color: C.muted, fontWeight: 400 }}>· Command Console</span>
         </div>
         {snap && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -179,7 +179,7 @@ export default function CommandCenter() {
         </div>
       </header>
 
-      <nav style={{ display: 'flex', gap: 2, padding: '0 24px', borderBottom: `1px solid ${C.border}` }}>
+      <nav style={{ display: 'flex', gap: 2, padding: '0 24px', borderBottom: `1px solid ${C.border}`, overflowX: 'auto', whiteSpace: 'nowrap' }}>
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -390,7 +390,7 @@ function LeadsTab({ snap, run, busy }: TabProps & { snap: DashboardSnapshot }) {
         </table>
       )}
       <div style={{ color: C.muted, fontSize: 12, marginTop: 10 }}>
-        “Who” shows the free identity card with evidence. “Enrich” only pays for LinkedIn at medium/high confidence. The identity card appears in Last command below.
+        “Who” shows the free identity card with evidence. “Enrich” only pays for LinkedIn at medium/high confidence. The identity card appears in Last command below. Paid lookups need access.
       </div>
     </Panel>
   );

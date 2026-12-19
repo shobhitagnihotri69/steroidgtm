@@ -25,7 +25,7 @@
     "/api/command": {
       "post": {
         "operationId": "runCommand",
-        "summary": "Execute a SteroidGTM command (scan, who, enrich, icp-from, providers, seq, approve)",
+        "summary": "Execute a SteroidGTM command (scan, who, enrich, icp from, providers, seq, approve)",
         "requestBody": {
           "required": true,
           "content": {
@@ -36,7 +36,7 @@
                 "properties": {
                   "command": {
                     "type": "string",
-                    "description": "Command string such as 'scan', 'who gh:octocat', 'icp-from https://example.com', or 'providers'"
+                    "description": "Command string such as 'scan', 'who gh:octocat', 'icp from https://example.com', or 'providers'"
                   }
                 }
               }

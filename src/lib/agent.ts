@@ -287,7 +287,7 @@ export function formatLeadCard(lead: SignalLead): string {
   const li = lead.linkedinProfile
     ? `\n   LI: ${lead.linkedinProfile.name} (${lead.linkedinProfile.company})`
     : '';
-  return `#${lead.index} [${lead.intentScore}/10 · ${lead.source.toUpperCase()} · ${lead.status}] ${lead.author}\n   ${lead.title}\n   ${lead.url}${li}\n   Draft DM: "${lead.draftLinkedInDm}"`;
+  return `#${lead.index} [${lead.intentScore}/10 · ${lead.source.toUpperCase()} · ${lead.status}] ${lead.author}\n   ${lead.title}\n   ${lead.url}${li}${lead.draftLinkedInDm ? `\n   Draft DM: "${lead.draftLinkedInDm}"` : ''}`;
 }
 
 type RawLead = Omit<SignalLead, 'id' | 'index' | 'intentScore' | 'intentReason' | 'draftReply' | 'draftLinkedInDm' | 'status' | 'createdAt'>;

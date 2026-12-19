@@ -42,12 +42,12 @@ const STEPS: Array<{ title: string; tag: string; points: string[] }> = [
   {
     title: 'Any AI Judge',
     tag: 'Rubric scoring + 80% gate',
-    points: ['Claude, Gemini, Codex, Cursor via MCP', 'buyer / evaluator / creator / noise', 'Only score ≥ 8/10 moves on'],
+    points: ['Claude, Gemini, Codex, Cursor via MCP', 'buyer / evaluator / creator / noise', 'Score ≥ 8/10 = peak lead'],
   },
   {
     title: 'Enrich',
     tag: 'Verified email / LinkedIn / X',
-    points: ['Cheapest provider first', 'Billed only on a hit', 'Low-confidence identities blocked'],
+    points: ['Cheapest provider first', 'Stays inside your spend cap', 'Low-confidence identities blocked'],
   },
   {
     title: 'Keiki iMessage',
@@ -142,8 +142,8 @@ export default function Landing() {
               <div className={s.priceLabel}>signal discovery (free sources first)</div>
             </div>
             <div className={`${s.priceCard} ${s.priceWin}`}>
-              <div className={s.priceValue}>$0.0x</div>
-              <div className={s.priceLabel}>per enriched contact, billed on a hit</div>
+              <div className={s.priceValue}>~1–3¢</div>
+              <div className={s.priceLabel}>per contact lookup, only when you ask</div>
             </div>
             <div className={`${s.priceCard} ${s.priceOld}`}>
               <div className={s.priceValue}>$75–$500</div>
@@ -203,7 +203,7 @@ export default function Landing() {
             <div className={s.card}>
               <span className={s.cardTitle}>MCP Endpoint</span>
               <span className={s.cardPath}>/api/mcp</span>
-              <span className={s.cardBody}>Connect Claude, Gemini, Codex or Cursor. Your AI is the judge.</span>
+              <span className={s.cardBody}>Connect Claude, Gemini, Codex or Cursor. Your AI is the judge. The hosted endpoint needs <code>MCP_SECRET</code>.</span>
               <div className={s.mcpRow}>
                 <span className={s.mcpUrl} title={mcpUrl}>{mcpUrl}</span>
                 <button type="button" className={s.copy} onClick={() => void copyMcp()}>
